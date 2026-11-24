@@ -40,6 +40,9 @@ L["STATE_DONE"] = "Turned in"
 L["STATE_NEEDS_LEVEL"] = "Needs level %d"
 L["STATE_UNAVAILABLE"] = "Not available to you"
 L["STATE_SUBTEXT_FMT"] = "%s: %s"
+-- A name's quests on one row: which part counts now, or how many.
+L["GROUP_PART_FMT"] = "Part %d of %d. %s"
+L["GROUP_COUNT_FMT"] = "%d quests. %s"
 L["OBJECTIVES"] = QUEST_OBJECTIVES or "Objectives"
 
 L["HINT_GIVER"] = "GPS to quest giver"
@@ -49,6 +52,8 @@ L["HINT_LINK"] = "Link in chat"
 L["HINT_QUEST_LOG"] = QUEST_LOG or "Quest log"
 L["HINT_TRACK"] = TRACK_QUEST or "Track"
 L["HINT_UNTRACK"] = UNTRACK_QUEST or "Untrack"
+L["HINT_PARTS"] = "All parts"
+L["HINT_QUESTS"] = "All quests"
 L["SHARED_PROGRESS"] = "Their progress"
 
 L["MENU_FOCUS_QUEST"] = "Focus Quest"

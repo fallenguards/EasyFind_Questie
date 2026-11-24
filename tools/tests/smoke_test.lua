@@ -63,6 +63,9 @@ _G.GetLocale = function() return "enUS" end
 _G.GetTime = function() return 100 end
 _G.InCombatLockdown = function() return false end
 _G.UnitLevel = function() return 10 end
+_G.IsShiftKeyDown = function() return false end
+_G.IsAltKeyDown = function() return false end
+_G.IsControlKeyDown = function() return false end
 _G.wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
 -- Timers wait until RunTimers, which runs them in order (slices queue more).
 local timers = {}
@@ -101,6 +104,7 @@ if mode ~= "noapi" then
     function API.HasAction(id, name) return mode == "questie" and id == "gps" and name == "navigate" end
     function API.CallAction() end
     function API.RegisterTrackerPiece(frame, show) registered.tracker = { frame = frame, show = show } end
+    function API.ShowRows(key, title, rows) registered.rowsPage = { key, title, rows } return true end
     _G.EasyFind = { API = API }
 end
 local onReady, questUpdate
@@ -117,6 +121,20 @@ local quests = {
     [200] = { name = "The Wrath of Rath'mael", zoneOrSort = -2999, startedBy = { { 5000 } }, finishedBy = { { 5001 } } },
     -- Filed under a part of a zone that has a name of its own (a dungeon's doorstep): the zone's map, the part's name.
     [300] = { name = "Blueleaf Tubers", zoneOrSort = 1717 },
+    -- On Questie's hidden list: two of another season, one kept off its map only, one an event's.
+    [80324] = { name = "The Mad King" },
+    [80325] = { name = "The Mad King" },
+    [400] = { name = "Kept Off The Map" },
+    [401] = { name = "Lunar Errand" },
+    -- Another race's and another class's (the character is race 1, class 1).
+    [500] = { name = "Horde Business", requiredRaces = 2 },
+    [501] = { name = "Call of Water", requiredClasses = 64 },
+}
+local corrections = { hiddenQuests = { [80324] = true, [80325] = true, [400] = "HIDE_ON_MAP", [401] = true } }
+local questEvent = { IsEventQuest = function(id) return id == 401 end }
+local questPlayer = {
+    HasRequiredRace = function(mask) return not mask or mask == 0 or mask % 2 == 1 end,
+    HasRequiredClass = function(mask) return not mask or mask == 0 or mask % 2 == 1 end,
 }
 -- The giver stands in a subzone (no map of its own) of a zone with one.
 local npcs = {
@@ -145,6 +163,10 @@ if mode == "questie" or mode == "data" then
         if mode == "data" and name == "QuestieDB" then return questDB end
         if mode == "data" and name == "ZoneDB" then return zoneDB end
         if mode == "data" and name == "QuestieTracker" then return trackerModule end
+        if mode == "data" and name == "QuestieCorrections" then return corrections end
+        if mode == "data" and name == "QuestieEvent" then return questEvent end
+        if mode == "data" and name == "QuestiePlayer" then return questPlayer end
+        if mode == "data" and name == "QuestieQuestBlacklist" then return { HIDE_ON_MAP = "HIDE_ON_MAP" } end
     end }
     if mode == "data" then _G.Questie_BaseFrame = { Hide = function() end } end
     _G.CANCEL = "Cancel"
@@ -255,10 +277,32 @@ if mode == "data" then
     end
     Check(ok and starts, "the tooltip says where the giver stands: " .. table.concat(said, " | "))
     Check(ok and ends, "and where the ender stands")
-    Check(byId[7508] == "The Forging of Quel'Serrar (part 1)" and byId[7509] == "The Forging of Quel'Serrar (part 2)",
-        "alike names one chain links are numbered: " .. tostring(byId[7508]) .. " / " .. tostring(byId[7509]))
+    -- Quests of one name are one row (clutter at "gnomer quest", 2026-11-24): the current one's,
+    -- under the bare name, its parts on the row in order, numbered where one chain links them.
+    local byName = {}
+    for _, r in ipairs(ok and rows or {}) do byName[r.name] = r end
+    local forging = byName["The Forging of Quel'Serrar"] or {}
+    local parts = forging.questGroup or {}
+    Check(#parts == 2 and parts[1].name == "The Forging of Quel'Serrar (part 1)" and parts[2].name == "The Forging of Quel'Serrar (part 2)"
+        and forging.questChain == true and forging.questId == 7508,
+        "alike names one chain links are one row, its parts numbered in order: " .. tostring(parts[1] and parts[1].name))
+    Check(byId[7509] == nil, "no row for a part of its own")
     Check(byId[7507] == "Foror's Compendium", "a name of its own keeps it")
-    Check(byId[100] == "Twin Errand" and byId[101] == "Twin Errand", "alike names with no link stay as the game has them")
+    local twins = byName["Twin Errand"] or {}
+    Check(twins.questGroup ~= nil and #twins.questGroup == 2 and twins.questChain == nil
+        and tostring(twins.searchCommandDesc):find("^2 quests%. ") ~= nil,
+        "alike names with no link are one row too, saying how many: " .. tostring(twins.searchCommandDesc))
+    local hint = provider.hint(forging)
+    Check(type(hint) == "table" and hint.click == "All parts" and provider.hint(twins).click == "All quests",
+        "its click's word: all of them")
+    Check(pcall(provider.select, forging) and registered.rowsPage ~= nil and registered.rowsPage[1] == "questie"
+        and registered.rowsPage[2] == "The Forging of Quel'Serrar" and registered.rowsPage[3][1].questId == 7508
+        and registered.rowsPage[3][2].questId == 7509, "a click lists its parts, in order")
+    -- What Questie keeps off its lists, and another race's or class's, are left out.
+    Check(byName["The Mad King"] == nil, "a quest Questie hides is left out")
+    Check(byName["Kept Off The Map"] ~= nil, "one it keeps off its map only stays")
+    Check(byName["Lunar Errand"] ~= nil, "an event's stays")
+    Check(byName["Horde Business"] == nil and byName["Call of Water"] == nil, "another race's and another class's are left out")
     -- A quest update re-reads states only: an unmoved row keeps its table,
     -- and with no row moved EasyFind is not asked to refresh.
     RunTimers()
@@ -274,8 +318,8 @@ if mode == "data" then
         Check(registered.refreshes == before + 1, "a quest taken: one refresh, got " .. (registered.refreshes - before))
         local again = provider.rows()
         local lead = again[1] or {}
-        Check(lead.questId == 7508 and lead.inLog == true, "the log's quest leads")
-        Check(lead.searchCommandDesc == "In your log", "its line says so: " .. tostring(lead.searchCommandDesc))
+        Check(lead.questId == 7508 and lead.inLog == true and lead.questGroup ~= nil, "the log's quest leads, its name's row")
+        Check(lead.searchCommandDesc == "Part 1 of 2. In your log", "its line says so: " .. tostring(lead.searchCommandDesc))
         local was, now = {}, {}
         for _, r in ipairs(ok and rows or {}) do was[r.questId] = r end
         for _, r in ipairs(again) do now[r.questId] = r end

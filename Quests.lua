@@ -107,6 +107,10 @@ local function Bind()
     Q.db, Q.zones = QDB, Zones
     -- The tracker's own actions, for the row menu; each probed when used.
     Q.tracker, Q.quest, Q.trackerFrame = Loader:ImportModule("TrackerUtils"), Loader:ImportModule("QuestieQuest"), Loader:ImportModule("QuestieTracker")
+    -- What Questie keeps off its lists, and whose character this is (Listed).
+    Q.corrections, Q.event, Q.player = Loader:ImportModule("QuestieCorrections"), Loader:ImportModule("QuestieEvent"), Loader:ImportModule("QuestiePlayer")
+    local blacklist = Loader:ImportModule("QuestieQuestBlacklist")
+    Q.hideOnMap = type(blacklist) == "table" and blacklist.HIDE_ON_MAP or "HIDE_ON_MAP"
     return true
 end
 
@@ -338,6 +342,8 @@ local function Hint(row)
     if onQuest then click = IsDone(id) and L["HINT_TURN_IN"] or L["HINT_OBJECTIVE"] end
     local ctrl
     if onQuest then ctrl = IsWatched(id) and L["HINT_UNTRACK"] or L["HINT_TRACK"] end
+    -- A name's quests: the click lists them, the rest act on the current one.
+    if row.questGroup then click = row.questChain and L["HINT_PARTS"] or L["HINT_QUESTS"] end
     return { click = click, shift = L["HINT_LINK"], alt = L["HINT_QUEST_LOG"], ctrl = ctrl }
 end
 
@@ -384,6 +390,12 @@ local function Select(row)
     if IsShiftKeyDown() then return InsertChatLink(QuestLink(id, row.name)) end
     if IsAltKeyDown() then return OpenQuestLog(id) end
     if IsControlKeyDown() then return ToggleWatch(id) end
+    -- A name's quests: all of them in order, on a page (EasyFind 5.8, API
+    -- MINOR 14); an older EasyFind searches the name.
+    if row.questGroup then
+        if API.ShowRows then return API.ShowRows(KEY, row.name, row.questGroup) end
+        return API.ShowScope(KEY, row.name)
+    end
     ns.Directions(id, row.name)
 end
 
@@ -713,7 +725,27 @@ local S = {
 }
 local SLICE_MS, CHECK_EVERY = 4, 50
 
+-- Whether Questie lists the quest for this character, as its own journal
+-- does: off its hidden list (Season of Discovery's on any other client,
+-- removed ones) unless kept off its map only or an event's; and of the
+-- character's race and class (two Mad Kings at "gnomer quest", 2026-11-24).
+local function Listed(id)
+    local corrections = Q.corrections
+    local hidden = type(corrections) == "table" and type(corrections.hiddenQuests) == "table" and corrections.hiddenQuests[id]
+    if hidden and hidden ~= Q.hideOnMap then
+        local event = Q.event
+        if not (type(event) == "table" and type(event.IsEventQuest) == "function" and event.IsEventQuest(id)) then return false end
+    end
+    local player = Q.player
+    if type(player) == "table" then
+        if type(player.HasRequiredRace) == "function" and not player.HasRequiredRace(Q.db.QueryQuestSingle(id, "requiredRaces")) then return false end
+        if type(player.HasRequiredClass) == "function" and not player.HasRequiredClass(Q.db.QueryQuestSingle(id, "requiredClasses")) then return false end
+    end
+    return true
+end
+
 local function ReadQuest(id)
+    if not Listed(id) then return end
     local name = QuestName(id)
     if not name then return end
     local had = S.named[name]
@@ -735,7 +767,7 @@ local function ReadQuest(id)
         keywords = keywords or {}
         keywords[#keywords + 1] = own
     end
-    S.rows[n] = { name = name, questId = id, keywords = keywords,
+    S.rows[n] = { name = name, baseName = name, slot = n, questId = id, keywords = keywords,
                   mapID = MapOfArea(area) or EntityMap(FirstGiver(id)) }
     S.need[n] = Q.db.QueryQuestSingle(id, "requiredLevel") or false
     S.level[n] = Q.db.QueryQuestSingle(id, "questLevel") or false
@@ -800,6 +832,84 @@ end
 -- EasyFind 5.4.0 on: the frame goes between pieces while it builds rows.
 local Checkpoint = API.SliceCheckpoint or function() end
 
+-- ==== one row a name =========================================================
+
+-- A name's quests in order: a chain's by part, the rest by level.
+local function MemberLess(a, b)
+    local pa, pb = partOf and partOf[a.questId], partOf and partOf[b.questId]
+    if pa and pb and pa ~= pb then return pa < pb end
+    local la, lb = S.level[a.slot] or 0, S.level[b.slot] or 0
+    if la ~= lb then return la < lb end
+    return a.questId < b.questId
+end
+
+-- The one that counts now: in the log, else one to pick up, else one not
+-- yet done, else the first.
+local function Current(members)
+    for i = 1, #members do
+        if members[i].inLog then return i end
+    end
+    for i = 1, #members do
+        if S.key[members[i].slot] == "STATE_AVAILABLE" then return i end
+    end
+    for i = 1, #members do
+        if S.key[members[i].slot] ~= "STATE_DONE" then return i end
+    end
+    return 1
+end
+
+-- The row for a name's quests: the current one's, under the bare name,
+-- its subtext saying which of how many; a click lists them all (Select).
+local function GroupRow(name, members)
+    table.sort(members, MemberLess)
+    local at = Current(members)
+    local cur = members[at]
+    local chain = partOf ~= nil and partOf[cur.questId] ~= nil
+    local words, seen = {}, {}
+    for i = 1, #members do
+        local kw = members[i].keywords
+        for k = 1, kw and #kw or 0 do
+            if not seen[kw[k]] then seen[kw[k]], words[#words + 1] = true, kw[k] end
+        end
+    end
+    local sub = cur.searchCommandDesc or ""
+    return { name = name, baseName = name, questId = cur.questId, slot = cur.slot, mapID = cur.mapID,
+             keywords = #words > 0 and words or nil, icon = cur.icon, iconDimmed = cur.iconDimmed,
+             inLog = cur.inLog, questGroup = members, questChain = chain or nil,
+             searchCommandDesc = chain and sformat(L["GROUP_PART_FMT"], at, #members, sub)
+                 or sformat(L["GROUP_COUNT_FMT"], #members, sub) }
+end
+
+-- Quests of one name in the list are one row (a chain's parts, an errand
+-- from several givers; clutter at "gnomer quest", 2026-11-24).
+local function Grouped(list)
+    local count = {}
+    for k = 1, #list do
+        local b = list[k].baseName
+        count[b] = (count[b] or 0) + 1
+    end
+    local out, members = {}, {}
+    for k = 1, #list do
+        local row = list[k]
+        local b = row.baseName
+        if count[b] < 2 then
+            out[#out + 1] = row
+        else
+            local m = members[b]
+            if not m then
+                m = {}
+                members[b] = m
+                out[#out + 1] = b
+            end
+            m[#m + 1] = row
+        end
+    end
+    for k = 1, #out do
+        if type(out[k]) == "string" then out[k] = GroupRow(out[k], members[out[k]]) end
+    end
+    return out
+end
+
 local function Rows()
     if not ready then return {} end
     while not Warm(SLICE_MS) do Checkpoint() end
@@ -825,7 +935,7 @@ local function Rows()
         end
     end
     for k = 1, #rest do out[#out + 1] = rest[k] end
-    return out
+    return Grouped(out)
 end
 
 local function State(id)
