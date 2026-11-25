@@ -334,14 +334,18 @@ local function QuestDest(id, questName)
 end
 
 -- What each gesture does, by the quest's state.
+-- A quest's chain, its quests' rows in order (below, with the walk's state).
+local Chain
+
 local function Hint(row)
     local id = row.questId
     if not (ready and id) then return nil end
     local onQuest = C_QuestLog.IsOnQuest(id)
     local click = L["HINT_GIVER"]
     if onQuest then click = IsDone(id) and L["HINT_TURN_IN"] or L["HINT_OBJECTIVE"] end
-    local ctrl
-    if onQuest then ctrl = IsWatched(id) and L["HINT_UNTRACK"] or L["HINT_TRACK"] end
+    -- Ctrl lists the quest's whole chain, where it is in one; tracking is
+    -- on the right-click menu (2026-11-25).
+    local ctrl = API.ShowRows and Chain(id) and L["HINT_CHAIN"] or nil
     -- A name's quests: the click lists them, the rest act on the current one.
     if row.questGroup then click = row.questChain and L["HINT_PARTS"] or L["HINT_QUESTS"] end
     return { click = click, shift = L["HINT_LINK"], alt = L["HINT_QUEST_LOG"], ctrl = ctrl }
@@ -377,19 +381,18 @@ local function OpenQuestLog(id)
     end
 end
 
-local function ToggleWatch(id)
-    if not C_QuestLog.IsOnQuest(id) then return end
-    SetWatched(id, not IsWatched(id))
-end
-
--- Shift links the quest in chat, Alt opens the log to it, Ctrl tracks or
--- untracks it; a plain click asks the GPS.
+-- Shift links the quest in chat, Alt opens the log to it, Ctrl lists its
+-- chain in order (EasyFind 5.8, API MINOR 14); a plain click asks the GPS.
 local function Select(row)
     local id = row.questId
     if not (ready and id) then return end
     if IsShiftKeyDown() then return InsertChatLink(QuestLink(id, row.name)) end
     if IsAltKeyDown() then return OpenQuestLog(id) end
-    if IsControlKeyDown() then return ToggleWatch(id) end
+    if IsControlKeyDown() then
+        local chain = API.ShowRows and Chain(id)
+        if chain then API.ShowRows(KEY, sformat(L["CHAIN_FMT"], chain[1].baseName or chain[1].name), chain) end
+        return
+    end
     -- A name's quests: all of them in order, on a page (EasyFind 5.8, API
     -- MINOR 14); an older EasyFind searches the name.
     if row.questGroup then
@@ -546,8 +549,12 @@ local function QuestieMenu(row)
     if Q.tracker.ShowQuestLog then
         rows[#rows + 1] = Action(L["MENU_SHOW_QUEST_LOG"], function() Q.tracker:ShowQuestLog(quest) end)
     end
-    if Q.trackerFrame.UntrackQuestId then
-        rows[#rows + 1] = Action(L["MENU_UNTRACK"], function() Q.trackerFrame:UntrackQuestId(id) end)
+    if IsWatched(id) then
+        rows[#rows + 1] = Action(L["MENU_UNTRACK"], function()
+            if Q.trackerFrame.UntrackQuestId then Q.trackerFrame:UntrackQuestId(id) else SetWatched(id, false) end
+        end)
+    else
+        rows[#rows + 1] = Action(L["MENU_TRACK"], function() SetWatched(id, true) end)
     end
     rows[#rows + 1] = Action(L["MENU_ABANDON"], function() AbandonPrompt(id) end)
     rows[#rows + 1] = LockRow()
@@ -719,6 +726,8 @@ end
 -- states (a full rebuild per update stuttered ~100 ms over 5,000 quests).
 local S = {
     rows = {}, need = {}, level = {}, where = {}, key = {}, order = nil,
+    -- Questie's links: a quest's row, the quest before it and after it.
+    slot = {}, before = {}, after = {},
     queue = nil, at = 1, named = nil,
     passAt = 1, fresh = false, changed = false, force = false, scheduled = false,
     here = nil, near = {},
@@ -742,6 +751,36 @@ local function Listed(id)
         if type(player.HasRequiredClass) == "function" and not player.HasRequiredClass(Q.db.QueryQuestSingle(id, "requiredClasses")) then return false end
     end
     return true
+end
+
+-- One quest leads to another. Its own next quest wins over another's
+-- prerequisite; otherwise the first link read stands.
+local function Linked(a, b, firm)
+    if a == b then return end
+    if firm or S.after[a] == nil then S.after[a] = b end
+    if firm or S.before[b] == nil then S.before[b] = a end
+end
+
+Chain = function(id)
+    local slot = S.slot
+    if not slot[id] then return nil end
+    local back, seen = {}, { [id] = true }
+    local at = S.before[id]
+    while at and slot[at] and not seen[at] do
+        seen[at] = true
+        back[#back + 1] = at
+        at = S.before[at]
+    end
+    local out = {}
+    for i = #back, 1, -1 do out[#out + 1] = S.rows[slot[back[i]]] end
+    out[#out + 1] = S.rows[slot[id]]
+    at = S.after[id]
+    while at and slot[at] and not seen[at] do
+        seen[at] = true
+        out[#out + 1] = S.rows[slot[at]]
+        at = S.after[at]
+    end
+    return #out > 1 and out or nil
 end
 
 local function ReadQuest(id)
@@ -769,6 +808,13 @@ local function ReadQuest(id)
     end
     S.rows[n] = { name = name, baseName = name, slot = n, questId = id, keywords = keywords,
                   mapID = MapOfArea(area) or EntityMap(FirstGiver(id)) }
+    S.slot[id] = n
+    local single = Q.db.QueryQuestSingle(id, "preQuestSingle")
+    for j = 1, type(single) == "table" and #single or 0 do Linked(single[j], id) end
+    local group = Q.db.QueryQuestSingle(id, "preQuestGroup")
+    for j = 1, type(group) == "table" and #group or 0 do Linked(math.abs(group[j]), id) end
+    local nextId = Q.db.QueryQuestSingle(id, "nextQuestInChain")
+    if nextId and nextId ~= 0 then Linked(id, nextId, true) end
     S.need[n] = Q.db.QueryQuestSingle(id, "requiredLevel") or false
     S.level[n] = Q.db.QueryQuestSingle(id, "questLevel") or false
     S.where[n] = Where(id, zone) or false

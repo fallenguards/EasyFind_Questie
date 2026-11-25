@@ -63,9 +63,11 @@ _G.GetLocale = function() return "enUS" end
 _G.GetTime = function() return 100 end
 _G.InCombatLockdown = function() return false end
 _G.UnitLevel = function() return 10 end
-_G.IsShiftKeyDown = function() return false end
-_G.IsAltKeyDown = function() return false end
-_G.IsControlKeyDown = function() return false end
+-- The keys held, for a row's gestures.
+local held = {}
+_G.IsShiftKeyDown = function() return held.shift == true end
+_G.IsAltKeyDown = function() return held.alt == true end
+_G.IsControlKeyDown = function() return held.ctrl == true end
 _G.wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
 -- Timers wait until RunTimers, which runs them in order (slices queue more).
 local timers = {}
@@ -298,6 +300,21 @@ if mode == "data" then
     Check(pcall(provider.select, forging) and registered.rowsPage ~= nil and registered.rowsPage[1] == "questie"
         and registered.rowsPage[2] == "The Forging of Quel'Serrar" and registered.rowsPage[3][1].questId == 7508
         and registered.rowsPage[3][2].questId == 7509, "a click lists its parts, in order")
+    -- Ctrl lists the quest's whole chain in order, by Questie's links; a
+    -- quest in none offers no Ctrl (2026-11-25: tracking moved to the
+    -- right-click menu).
+    local foror = byName["Foror's Compendium"] or {}
+    Check(provider.hint(foror).ctrl == "Quest chain" and provider.hint(twins).ctrl == nil,
+        "Ctrl's word: the chain where there is one")
+    registered.rowsPage = nil
+    held.ctrl = true
+    local chainOk = pcall(provider.select, foror)
+    held.ctrl = nil
+    local page = registered.rowsPage or {}
+    local ids = {}
+    for i, r in ipairs(page[3] or {}) do ids[i] = r.questId end
+    Check(chainOk and page[2] == "Foror's Compendium chain" and table.concat(ids, ",") == "7507,7508,7509",
+        "Ctrl lists the chain in order: " .. table.concat(ids, ","))
     -- What Questie keeps off its lists, and another race's or class's, are left out.
     Check(byName["The Mad King"] == nil, "a quest Questie hides is left out")
     Check(byName["Kept Off The Map"] ~= nil, "one it keeps off its map only stays")
