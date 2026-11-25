@@ -33,7 +33,7 @@ globals = {
 -- WoW API globals (read-only)
 read_globals = {
     "Questie", "QuestieLoader", "QuestieDB", "QuestiePlayer", "QuestieCompat",
-    "QUESTS_LABEL", "QUEST_OBJECTIVES", "QUEST_LOG", "TRACK_QUEST", "UNTRACK_QUEST", "ABANDON_QUEST",
+    "QUESTS_LABEL", "QUEST_OBJECTIVES", "QUEST_LOG", "QUEST_REWARDS", "TRACK_QUEST", "UNTRACK_QUEST", "ABANDON_QUEST",
     "IsAddOnLoaded", "GetQuestLink", "QuestMapFrame_OpenToQuestDetails", "QuestMapQuestOptions_AbandonQuest", "GetQuestDifficultyColor",
     "GetQuestLogIndexByID", "GetQuestLogTitle", "IsQuestWatched", "AddQuestWatch", "RemoveQuestWatch", "SelectQuestLogEntry",
     "QuestLog_SetSelection", "QuestLogFrame", "SetAbandonQuest", "GetAbandonQuestName", "ALL",

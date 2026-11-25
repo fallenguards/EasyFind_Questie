@@ -107,6 +107,8 @@ if mode ~= "noapi" then
     function API.CallAction() end
     function API.RegisterTrackerPiece(frame, show) registered.tracker = { frame = frame, show = show } end
     function API.ShowRows(key, title, rows) registered.rowsPage = { key, title, rows } return true end
+    function API.CanShowQuestRewards() return true end
+    function API.ShowQuestRewards(id, title) registered.rewards = { id, title } return true end
     _G.EasyFind = { API = API }
 end
 local onReady, questUpdate
@@ -315,6 +317,13 @@ if mode == "data" then
     for i, r in ipairs(page[3] or {}) do ids[i] = r.questId end
     Check(chainOk and page[2] == "Foror's Compendium chain" and table.concat(ids, ",") == "7507,7508,7509",
         "Ctrl lists the chain in order: " .. table.concat(ids, ","))
+    -- Shift lists the quest's item rewards, as a boss's loot (2026-11-25).
+    Check(provider.hint(foror).shift == "Rewards", "Shift's word: its rewards")
+    held.shift = true
+    local rewardsOk = pcall(provider.select, foror)
+    held.shift = nil
+    Check(rewardsOk and registered.rewards and registered.rewards[1] == 7507 and registered.rewards[2] == "Foror's Compendium",
+        "Shift lists the quest's rewards")
     -- What Questie keeps off its lists, and another race's or class's, are left out.
     Check(byName["The Mad King"] == nil, "a quest Questie hides is left out")
     Check(byName["Kept Off The Map"] ~= nil, "one it keeps off its map only stays")

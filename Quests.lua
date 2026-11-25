@@ -337,6 +337,12 @@ end
 -- A quest's chain, its quests' rows in order (below, with the walk's state).
 local Chain
 
+-- Shift lists a quest's item rewards, as a boss's loot, where EasyFind has
+-- them (5.8 on Forever, Era, TBC); elsewhere it links the quest in chat.
+local function Rewarding()
+    return API.CanShowQuestRewards ~= nil and API.CanShowQuestRewards() == true
+end
+
 local function Hint(row)
     local id = row.questId
     if not (ready and id) then return nil end
@@ -348,7 +354,8 @@ local function Hint(row)
     local ctrl = API.ShowRows and Chain(id) and L["HINT_CHAIN"] or nil
     -- A name's quests: the click lists them, the rest act on the current one.
     if row.questGroup then click = row.questChain and L["HINT_PARTS"] or L["HINT_QUESTS"] end
-    return { click = click, shift = L["HINT_LINK"], alt = L["HINT_QUEST_LOG"], ctrl = ctrl }
+    local shift = Rewarding() and L["HINT_REWARDS"] or L["HINT_LINK"]
+    return { click = click, shift = shift, alt = L["HINT_QUEST_LOG"], ctrl = ctrl }
 end
 
 -- The game's quest link: the log's own for a quest in it, built for any other.
@@ -381,12 +388,16 @@ local function OpenQuestLog(id)
     end
 end
 
--- Shift links the quest in chat, Alt opens the log to it, Ctrl lists its
+-- Shift lists its item rewards (else links it in chat; the link is on the
+-- right-click menu either way), Alt opens the log to it, Ctrl lists its
 -- chain in order (EasyFind 5.8, API MINOR 14); a plain click asks the GPS.
 local function Select(row)
     local id = row.questId
     if not (ready and id) then return end
-    if IsShiftKeyDown() then return InsertChatLink(QuestLink(id, row.name)) end
+    if IsShiftKeyDown() then
+        if Rewarding() then return API.ShowQuestRewards(id, row.baseName or row.name) end
+        return InsertChatLink(QuestLink(id, row.name))
+    end
     if IsAltKeyDown() then return OpenQuestLog(id) end
     if IsControlKeyDown() then
         local chain = API.ShowRows and Chain(id)
