@@ -1148,7 +1148,7 @@ API.RegisterExtension({
     settings = function(page, kit)
         local below = kit.Title(page, L["EXT_NAME"], L["SETTINGS_HINT"])
         local show = kit.Choice(page, L["OPT_SHOW"], SHOW_CHOICES, GetShow, SetShow, L["OPT_SHOW_TIP"], SHOW_DEFAULT)
-        show:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, -8)
+        show:SetPoint("TOPLEFT", below, "BOTTOMLEFT", -8, -8)   -- its label under the title's first letter
         local near = kit.Checkbox(page, L["OPT_NEAR_ME"], GetNearMe, SetNearMe, L["OPT_NEAR_ME_TIP"])
         near:SetPoint("TOPLEFT", show, "BOTTOMLEFT", 0, -4)
     end,
