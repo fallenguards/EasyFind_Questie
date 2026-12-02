@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0] - 2026-12-02
+
+- Ctrl on a quest lists its whole chain, in order.
+- Shift on a quest lists its item rewards, as a boss's loot (EasyFind 5.9.0 or later).
+- One row per quest name, and quests your character can never take are left out.
+- Settings rows line up with the title.
+
 ## [1.3.2] - 2026-11-23
 
 - A quest answers to the name of the place it is filed under: "rfk quests" lists Razorfen Kraul's quests, which Questie files under the part of The Barrens named for the dungeon.
