@@ -1323,6 +1323,44 @@ API.RegisterSearchProvider({
     menu = QuestieMenu,
 })
 
+-- A dungeon's quests on its page (EasyFind's RegisterInstancePage, API
+-- MINOR 16): the quests Questie files under it, lowest level first, the
+-- search's own rows; they stand in for EasyFind's guesses.
+local pageRows = {}
+local function PageLess(a, b)
+    local la, lb = S.level[a] or 0, S.level[b] or 0
+    if la ~= lb then return la < lb end
+    return S.rows[a].name < S.rows[b].name
+end
+
+local function DungeonQuests(name)
+    if not ready or type(name) ~= "string" then return nil end
+    while not Warm(SLICE_MS) do Checkpoint() end
+    while not Pass(SLICE_MS) do Checkpoint() end
+    local want = name:lower()
+    wipe(pageRows)
+    for i = 1, #S.rows do
+        local words = S.rows[i].keywords
+        for k = 1, words and #words or 0 do
+            if type(words[k]) == "string" and words[k]:lower() == want then
+                pageRows[#pageRows + 1] = i
+                break
+            end
+        end
+    end
+    if #pageRows == 0 then return nil end
+    table.sort(pageRows, PageLess)
+    local out = {}
+    for k = 1, #pageRows do
+        local row = S.rows[pageRows[k]]
+        row.category = row.category or KEY
+        out[k] = row
+    end
+    return { sections = { { key = "quests", rows = out } } }
+end
+
+if API.RegisterInstancePage then API.RegisterInstancePage(KEY, DungeonQuests) end
+
 -- Questie's tracker stands in for the game's quest watch: it hides and shows
 -- with EasyFind's Toggle Objective Tracker (API MINOR 9), and comes back
 -- through Questie's own show, so its rules (instances, nothing tracked) hold.

@@ -102,6 +102,7 @@ if mode ~= "noapi" then
     function API.RegisterExtension(def) registered.extensions[def.id] = def return true end
     function API.RegisterSearchProvider(def) registered.providers[def.key] = def return true end
     function API.RefreshSearchProvider() registered.refreshes = registered.refreshes + 1 end
+    function API.RegisterInstancePage(id, fn) registered.instancePage = { id = id, fn = fn } return true end
     -- The GPS is installed in the questie mode: its entry joins Questie's menu.
     -- In the data mode it takes a quest's creatures too, and its route news is heard.
     function API.HasAction(id, name)
@@ -297,6 +298,12 @@ if mode == "data" then
     local wingWords = " " .. table.concat(rowOf[1051] and rowOf[1051].keywords or {}, " ") .. " "
     Check(wingWords:find(" smgy ", 1, true) ~= nil and wingWords:find(" graveyard ", 1, true) ~= nil,
         "a wing's quest answers to the wing's words: " .. wingWords)
+    -- A dungeon's page lists the quests filed under it (EasyFind 2026-12-07).
+    local dungeonPage = registered.instancePage
+    local given = dungeonPage and dungeonPage.fn("Ruins of Lordaeron", 2999)
+    local section = given and given.sections and given.sections[1]
+    Check(section ~= nil and section.key == "quests" and section.rows[1] == rowOf[200],
+        "a dungeon's page gets its quests: " .. tostring(section and section.rows[1] and section.rows[1].name))
     Check(dungeonQuest.searchCommandDesc ~= nil and dungeonQuest.searchCommandDesc:find("Ruins of Lordaeron, Deathguard Kristof", 1, true) ~= nil,
         "its line names the zone and the giver: " .. tostring(dungeonQuest.searchCommandDesc))
     local said = {}
