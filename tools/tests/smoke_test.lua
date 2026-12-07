@@ -96,15 +96,22 @@ end
 local function Say(s) io.stdout:write(s, "\n") end
 
 -- EasyFind.API as an extension sees it, every registration kept.
-local registered = { extensions = {}, providers = {}, refreshes = 0 }
+local registered = { extensions = {}, providers = {}, refreshes = 0, calls = {}, heard = {} }
 if mode ~= "noapi" then
     local API = { VERSION = 1, MINOR = mode == "oldapi" and 0 or 1 }
     function API.RegisterExtension(def) registered.extensions[def.id] = def return true end
     function API.RegisterSearchProvider(def) registered.providers[def.key] = def return true end
     function API.RefreshSearchProvider() registered.refreshes = registered.refreshes + 1 end
     -- The GPS is installed in the questie mode: its entry joins Questie's menu.
-    function API.HasAction(id, name) return mode == "questie" and id == "gps" and name == "navigate" end
-    function API.CallAction() end
+    -- In the data mode it takes a quest's creatures too, and its route news is heard.
+    function API.HasAction(id, name)
+        if id ~= "gps" then return false end
+        return (mode == "questie" and name == "navigate") or (mode == "data" and registered.gps == true)
+    end
+    function API.CallAction(id, name, ...)
+        if id == "gps" then registered.calls[#registered.calls + 1] = { name, ... } end
+    end
+    function API.On(id, event, fn) if id == "gps" then registered.heard[event] = fn end end
     function API.RegisterTrackerPiece(frame, show) registered.tracker = { frame = frame, show = show } end
     function API.ShowRows(key, title, rows) registered.rowsPage = { key, title, rows } return true end
     function API.CanShowQuestRewards() return true end
@@ -125,6 +132,7 @@ local quests = {
     [200] = { name = "The Wrath of Rath'mael", zoneOrSort = -2999, startedBy = { { 5000 } }, finishedBy = { { 5001 } } },
     -- Filed under a part of a zone that has a name of its own (a dungeon's doorstep): the zone's map, the part's name.
     [300] = { name = "Blueleaf Tubers", zoneOrSort = 1717 },
+    [600] = { name = "Kolkar Leaders", zoneOrSort = 1717 },
     -- On Questie's hidden list: two of another season, one kept off its map only, one an event's.
     [80324] = { name = "The Mad King" },
     [80325] = { name = "The Mad King" },
@@ -144,15 +152,29 @@ local questPlayer = {
 local npcs = {
     [5000] = { name = "Deathguard Kristof", zoneID = 1497, spawns = { [85] = { { 61, 65 } } } },
     [5001] = { name = "Magistrate Sevren", zoneID = 159 },
+    -- A quest's creatures: two for one kill credit (the second on the player's map), one that drops its item.
+    [6001] = { name = "Kolkar Drudge", spawns = { [85] = { { 40, 40 } } } },
+    [6002] = { name = "Kolkar Outrunner", spawns = { [1717] = { { 50, 50 } } } },
+    [6003] = { name = "Barrens Giraffe", spawns = { [1717] = { { 55, 52 } } } },
 }
+-- A log quest with a kill credit and an item still open, and one objective done.
+local objectiveData = {
+    [600] = {
+        { Type = "killcredit", IdList = { 6001, 6002 } },
+        { Type = "monster", Id = 5000 },
+        { Type = "item", Id = 700 },
+    },
+}
+local liveObjectives = { [600] = { { finished = false }, { finished = true }, { finished = false } } }
+local itemDrops = { [700] = { 6003 } }
 local areaNames = { [1497] = "Ruins of Lordaeron", [159] = "Brill", [1717] = "Razorfen Kraul" }
 local questDB = {
     QuestPointers = {},
     QueryQuestSingle = function(id, field) return quests[id] and quests[id][field] end,
     QueryNPCSingle = function(id, field) return npcs[id] and npcs[id][field] end,
     QueryObjectSingle = function() return nil end,
-    QueryItemSingle = function() return nil end,
-    GetQuest = function() return nil end,
+    QueryItemSingle = function(id, field) return field == "npcDrops" and itemDrops[id] or nil end,
+    GetQuest = function(id) return objectiveData[id] and { ObjectiveData = objectiveData[id] } or nil end,
     IsDoable = function() return false end,
 }
 for id in pairs(quests) do questDB.QuestPointers[id] = true end
@@ -324,6 +346,47 @@ if mode == "data" then
     held.shift = nil
     Check(rewardsOk and registered.rewards and registered.rewards[1] == 7507 and registered.rewards[2] == "Foror's Compendium",
         "Shift lists the quest's rewards")
+    -- A route to a log quest's objective brings its open objectives' creatures under the GPS arrow
+    -- (2026-12-06): by name, the ones on the player's map first, a done objective's left out.
+    registered.gps = true
+    rawset(env.C_Map, "GetBestMapForUnit", function() return 1413 end)
+    rawset(env.C_QuestLog, "GetQuestObjectives", function(id) return liveObjectives[id] end)
+    rawset(env, "UnitGUID", function() return "Player-1-0000ABCD" end)
+    inLog[600] = true
+    local place = provider.place({ questId = 600, name = "Kolkar Leaders" })
+    Check(type(place) == "table" and (place.npcName == "Kolkar Outrunner" or place.npcName == "Kolkar Drudge"),
+        "an objective's spot names its creature for the Target button: " .. tostring(place and place.npcName))
+    local function LastTargets()
+        for i = #registered.calls, 1, -1 do
+            if registered.calls[i][1] == "setQuestTargets" then
+                local names = {}
+                for n, t in ipairs(registered.calls[i][2]) do names[n] = t.name .. ":" .. tostring(t.kind) end
+                return table.concat(names, ", ")
+            end
+        end
+    end
+    Check(registered.heard.routeStarted ~= nil and registered.heard.routeCleared ~= nil, "hears the GPS's routes")
+    registered.heard.routeStarted({ name = place.name, category = "questie" })
+    Check(LastTargets() == "Kolkar Outrunner:kill, Kolkar Drudge:kill, Barrens Giraffe:kill",
+        "the open objectives' creatures, the player's map first: " .. tostring(LastTargets()))
+    local keptDB = rawget(env, "EasyFindQuestieDB") or {}
+    Check(keptDB.lead ~= nil and keptDB.lead["Player-1-0000ABCD"] == 600, "kept for a reload")
+    liveObjectives[600][1].finished = true
+    for i = 1, #frames do
+        if frames[i].events.QUEST_LOG_UPDATE then frames[i].scripts.OnEvent(frames[i], "QUEST_LOG_UPDATE") end
+    end
+    RunTimers()
+    Check(LastTargets() == "Barrens Giraffe:kill", "an objective done: its creatures go: " .. tostring(LastTargets()))
+    registered.heard.arrived()
+    registered.heard.routeCleared()
+    Check(LastTargets() == "Barrens Giraffe:kill", "arrived and the route over: they stay for the killing")
+    registered.heard.routeStarted({ name = "Orgrimmar", category = "city" })
+    Check(LastTargets() == "", "another route: gone")
+    Check(keptDB.lead == nil, "and nothing kept")
+    registered.heard.routeStarted({ name = place.name, category = "questie" })
+    registered.heard.routeCleared()
+    Check(LastTargets() == "", "its own route cleared short of the end: gone")
+    inLog[600] = nil
     -- What Questie keeps off its lists, and another race's or class's, are left out.
     Check(byName["The Mad King"] == nil, "a quest Questie hides is left out")
     Check(byName["Kept Off The Map"] ~= nil, "one it keeps off its map only stays")

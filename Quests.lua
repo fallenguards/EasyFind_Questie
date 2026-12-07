@@ -201,8 +201,9 @@ local function PlayerWorld()
 end
 
 -- Questie's spawns ({ [areaId] = { { x, y }, ... } }, map percent) as
--- EasyFind destinations; instance markers (negative) left out.
-local function SpawnSpots(spawns, name, out)
+-- EasyFind destinations; instance markers (negative) left out. npc: a
+-- creature's, named for the GPS's Target button near it.
+local function SpawnSpots(spawns, name, out, npc)
     if type(spawns) ~= "table" then return out end
     for areaId, list in pairs(spawns) do
         local mapID = MapOfArea(areaId)
@@ -210,7 +211,8 @@ local function SpawnSpots(spawns, name, out)
             for i = 1, #list do
                 local c = list[i]
                 if c and c[1] and c[1] >= 0 and c[2] and c[2] >= 0 then
-                    out[#out + 1] = { name = name, mapID = mapID, x = c[1] / 100, y = c[2] / 100 }
+                    out[#out + 1] = { name = name, mapID = mapID, x = c[1] / 100, y = c[2] / 100,
+                                      npcName = npc and name or nil }
                 end
             end
         end
@@ -220,7 +222,7 @@ end
 
 -- A creature's spots from Questie's spawns.
 local function NpcSpots(npcId, out)
-    return SpawnSpots(Q.db.QueryNPCSingle(npcId, "spawns"), EntityName("npc", npcId), out)
+    return SpawnSpots(Q.db.QueryNPCSingle(npcId, "spawns"), EntityName("npc", npcId), out, true)
 end
 
 local function ObjectSpots(objectId, out)
@@ -309,6 +311,10 @@ local function ObjectiveSpots(data)
     return out
 end
 
+-- An objective's destination name, the quest it is of: a route there
+-- brings the quest's creatures under the GPS arrow (Targets, below).
+local objectiveQuest = {}
+
 -- The first objective still open, in Questie's order (matched to the log);
 -- the turn-in when none has a place.
 local function ObjectiveDest(id, questName)
@@ -318,7 +324,11 @@ local function ObjectiveDest(id, questName)
     for i = 1, data and #data or 0 do
         if not (live and live[i] and live[i].finished) then
             local spots = ObjectiveSpots(data[i])
-            if #spots > 0 then return DestFor(spots, questName, "DEST_OBJECTIVE_FMT", "STEP_OBJECTIVE", ICON_IN_PROGRESS) end
+            if #spots > 0 then
+                local dest = DestFor(spots, questName, "DEST_OBJECTIVE_FMT", "STEP_OBJECTIVE", ICON_IN_PROGRESS)
+                if dest then objectiveQuest[dest.name] = id end
+                return dest
+            end
         end
     end
     return FinisherDest(id, questName)
@@ -427,6 +437,133 @@ function ns.Directions(id, name)
     else
         print(sformat(L["NO_PLACE"], name))
     end
+end
+
+-- ==== targets under the GPS arrow ============================================
+
+-- The quest whose objective the GPS last led to: its open objectives'
+-- creatures go under the arrow as Target buttons (the GPS's
+-- setQuestTargets) until they are done, another route starts, or its own
+-- is cleared short of its end. Kept per character over a reload.
+local MAX_TARGETS, PER_OBJECTIVE = 6, 3
+local lead = { sent = "" }   -- quest, arrived, sent (the names last given)
+
+local function SpawnsOnMap(npcId, mapID)
+    local spawns = Q.db.QueryNPCSingle(npcId, "spawns")
+    if type(spawns) ~= "table" then return false end
+    for areaId in pairs(spawns) do
+        if MapOfArea(areaId) == mapID then return true end
+    end
+    return false
+end
+
+-- Up to limit of those creatures by name, the ones on the player's map first.
+local function AddCreatures(out, seen, ids, limit, mapID)
+    if type(ids) ~= "table" then return end
+    local took = 0
+    for pass = 1, 2 do
+        for i = 1, math.min(#ids, MAX_SOURCES) do
+            if took < limit and #out < MAX_TARGETS and (pass == 2 or (mapID and SpawnsOnMap(ids[i], mapID))) then
+                local name = EntityName("npc", ids[i])
+                if name and name ~= "" and not seen[name] then
+                    seen[name] = true
+                    out[#out + 1] = { name = name, kind = "kill" }
+                    took = took + 1
+                end
+            end
+        end
+    end
+end
+
+-- The creatures a log quest's open objectives want: the one to kill, a
+-- kill credit's, an item's droppers.
+local function QuestTargets(id)
+    local out = {}
+    if not C_QuestLog.IsOnQuest(id) or IsDone(id) then return out end
+    local quest = Q.db.GetQuest(id)
+    local data = quest and quest.ObjectiveData
+    if type(data) ~= "table" then return out end
+    local live = C_QuestLog.GetQuestObjectives(id)
+    local mapID, seen, one = C_Map.GetBestMapForUnit("player"), {}, {}
+    for i = 1, #data do
+        local objective = data[i]
+        if not (type(live) == "table" and live[i] and live[i].finished) then
+            if objective.Type == "monster" then
+                one[1] = objective.Id
+                AddCreatures(out, seen, one, 1, mapID)
+            elseif objective.Type == "killcredit" then
+                AddCreatures(out, seen, objective.IdList, PER_OBJECTIVE, mapID)
+            elseif objective.Type == "item" then
+                AddCreatures(out, seen, Q.db.QueryItemSingle(objective.Id, "npcDrops"), PER_OBJECTIVE, mapID)
+            end
+        end
+    end
+    return out
+end
+
+local function Remember(id)
+    local guid = UnitGUID and UnitGUID("player")
+    if type(guid) ~= "string" then return end
+    local db = DB()
+    if id then
+        db.lead = db.lead or {}
+        db.lead[guid] = id
+    elseif db.lead then
+        db.lead[guid] = nil
+        if not next(db.lead) then db.lead = nil end
+    end
+end
+
+local progress = CreateFrame("Frame")
+
+local function SyncTargets()
+    if not (ready and API.HasAction("gps", "setQuestTargets")) then return end
+    local list = lead.quest and QuestTargets(lead.quest) or {}
+    if #list == 0 then lead.quest = nil end
+    local names = {}
+    for i = 1, #list do names[i] = list[i].name end
+    local key = tconcat(names, "\n")
+    if key ~= lead.sent then
+        lead.sent = key
+        API.CallAction("gps", "setQuestTargets", list)
+    end
+    Remember(lead.quest)
+    -- The log's news matters only while a quest's creatures are up.
+    if lead.quest then progress:RegisterEvent("QUEST_LOG_UPDATE") else progress:UnregisterEvent("QUEST_LOG_UPDATE") end
+end
+
+progress:SetScript("OnEvent", function()
+    if lead.waiting then return end
+    lead.waiting = true
+    C_Timer.After(0.2, function()
+        lead.waiting = nil
+        SyncTargets()
+    end)
+end)
+
+local function RestoreLead()
+    local guid = UnitGUID and UnitGUID("player")
+    local kept = type(guid) == "string" and DB().lead
+    local id = kept and kept[guid]
+    if not id then return end
+    -- No route of its own to be cleared short: it stays until done or another route starts.
+    lead.quest, lead.arrived = id, true
+    SyncTargets()
+end
+
+if API.On then
+    API.On("gps", "routeStarted", function(dest)
+        if not ready then return end
+        lead.quest = type(dest) == "table" and dest.category == KEY and objectiveQuest[dest.name] or nil
+        lead.arrived = false
+        SyncTargets()
+    end)
+    API.On("gps", "arrived", function() lead.arrived = true end)
+    API.On("gps", "routeCleared", function()
+        if not ready or lead.arrived then return end
+        lead.quest = nil
+        SyncTargets()
+    end)
 end
 
 -- For the map search and the GPS box: where a pick would go, right now.
@@ -1198,6 +1335,7 @@ local function OnReady()
         return
     end
     ready = true
+    RestoreLead()
     Questie.API.RegisterForQuestUpdates(Restate)
     events:RegisterEvent("PLAYER_LEVEL_UP")
     WatchZone()
