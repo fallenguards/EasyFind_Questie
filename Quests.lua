@@ -954,6 +954,12 @@ local function ReadQuest(id)
         keywords = keywords or {}
         keywords[#keywords + 1] = own
     end
+    -- The wings it is done in, as players say them ("smgy quests").
+    local wings = ns.QUEST_WINGS and ns.QUEST_WINGS[id]
+    if wings then
+        keywords = keywords or {}
+        for word in wings:gmatch("%S+") do keywords[#keywords + 1] = word end
+    end
     S.rows[n] = { name = name, baseName = name, slot = n, questId = id, keywords = keywords,
                   mapID = MapOfArea(area) or EntityMap(FirstGiver(id)) }
     S.slot[id] = n

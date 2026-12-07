@@ -133,6 +133,8 @@ local quests = {
     -- Filed under a part of a zone that has a name of its own (a dungeon's doorstep): the zone's map, the part's name.
     [300] = { name = "Blueleaf Tubers", zoneOrSort = 1717 },
     [600] = { name = "Kolkar Leaders", zoneOrSort = 1717 },
+    -- Done in Scarlet Monastery's Graveyard.
+    [1051] = { name = "Vorrel's Revenge", zoneOrSort = 796 },
     -- On Questie's hidden list: two of another season, one kept off its map only, one an event's.
     [80324] = { name = "The Mad King" },
     [80325] = { name = "The Mad King" },
@@ -291,6 +293,10 @@ if mode == "data" then
     local words = table.concat(partQuest.keywords or {}, " / ")
     Check(words == "The Barrens / Razorfen Kraul", "a quest filed under a named part of a zone answers to both names: " .. words)
     Check(partQuest.mapID == 1413, "and stands on the zone's map: " .. tostring(partQuest.mapID))
+    -- "smgy quests" found none of the Graveyard's (2026-12-07).
+    local wingWords = " " .. table.concat(rowOf[1051] and rowOf[1051].keywords or {}, " ") .. " "
+    Check(wingWords:find(" smgy ", 1, true) ~= nil and wingWords:find(" graveyard ", 1, true) ~= nil,
+        "a wing's quest answers to the wing's words: " .. wingWords)
     Check(dungeonQuest.searchCommandDesc ~= nil and dungeonQuest.searchCommandDesc:find("Ruins of Lordaeron, Deathguard Kristof", 1, true) ~= nil,
         "its line names the zone and the giver: " .. tostring(dungeonQuest.searchCommandDesc))
     local said = {}
