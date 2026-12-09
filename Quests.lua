@@ -1301,6 +1301,7 @@ API.RegisterSearchProvider({
     key = KEY,
     label = L["PROVIDER_LABEL"],
     extension = KEY,
+    catalog = true,
     words = { "quest", "quests" },
     -- A quest's name alone finds it: loaded once a search finds little,
     -- then searched every time after.
