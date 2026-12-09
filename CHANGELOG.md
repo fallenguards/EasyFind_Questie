@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0] - 2026-12-09
+
+- A dungeon's page in EasyFind 5.12.0 lists the quests Questie files under that dungeon.
+- An objective's creatures show as Target buttons under the GPS arrow (EasyFind: GPS Navigation Extension 1.15.0).
+- A wing's quests answer to the wing's name, such as "sm armory quests".
+- Quest rows rank below a closer name in EasyFind 5.12.0's search unless you typed theirs.
+
 ## [1.4.0] - 2026-12-02
 
 - Ctrl on a quest lists its whole chain, in order.
