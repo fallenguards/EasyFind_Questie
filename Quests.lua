@@ -439,6 +439,16 @@ function ns.Directions(id, name)
     end
 end
 
+-- The GPS asks here first for a quest's next step (its focused-quest key, a
+-- quest the player tracks, the step after an objective): Era and TBC place
+-- no quest of their own.
+if API.RegisterAction then
+    API.RegisterAction("questie", "questDestination", function(id)
+        if not (ready and type(id) == "number") then return nil end
+        return QuestDest(id, QuestName(id) or "")
+    end)
+end
+
 -- ==== targets under the GPS arrow ============================================
 
 -- The quest whose objective the GPS last led to: its open objectives'
