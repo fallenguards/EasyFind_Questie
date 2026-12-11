@@ -447,6 +447,21 @@ if API.RegisterAction then
         if not (ready and type(id) == "number") then return nil end
         return QuestDest(id, QuestName(id) or "")
     end)
+    -- The quest focused in Questie's tracker (its own focus or one of its
+    -- objectives'), for the GPS to follow.
+    API.RegisterAction("questie", "focusedQuest", function()
+        local focus = ready and Questie.db and Questie.db.char and Questie.db.char.TrackerFocus
+        if type(focus) == "number" then return focus end
+        return type(focus) == "string" and tonumber(focus:match("^(%d+)")) or nil
+    end)
+    -- True until Questie has said it is ready: the GPS holds its following.
+    API.RegisterAction("questie", "loading", function() return not ns.settled end)
+end
+
+-- The GPS looks again at the quest it follows: Questie's spots are up, or
+-- the focus in its tracker moved (no event of the game's tells it).
+local function FollowAgain()
+    if API.HasAction("gps", "followQuest") then API.CallAction("gps", "followQuest") end
 end
 
 -- ==== targets under the GPS arrow ============================================
@@ -1385,11 +1400,19 @@ end
 
 local function OnReady()
     RegisterTracker()
+    ns.settled = true
     if not Bind() then
         print("|cff66ccff" .. L["EXT_NAME"] .. ":|r " .. L["NOT_READY"])
+        FollowAgain()
         return
     end
     ready = true
+    for _, name in ipairs({ "FocusQuest", "FocusObjective", "UnFocus" }) do
+        if type(Q.tracker) == "table" and type(Q.tracker[name]) == "function" then
+            hooksecurefunc(Q.tracker, name, FollowAgain)
+        end
+    end
+    FollowAgain()
     RestoreLead()
     Questie.API.RegisterForQuestUpdates(Restate)
     events:RegisterEvent("PLAYER_LEVEL_UP")
@@ -1400,6 +1423,8 @@ end
 
 if Questie and Questie.API and Questie.API.RegisterOnReady then
     Questie.API.RegisterOnReady(OnReady)
+else
+    ns.settled = true
 end
 
 -- For the smoke test: the subtext against a stand-in quest database.

@@ -96,7 +96,7 @@ end
 local function Say(s) io.stdout:write(s, "\n") end
 
 -- EasyFind.API as an extension sees it, every registration kept.
-local registered = { extensions = {}, providers = {}, refreshes = 0, calls = {}, heard = {} }
+local registered = { extensions = {}, providers = {}, refreshes = 0, calls = {}, heard = {}, actions = {} }
 if mode ~= "noapi" then
     local API = { VERSION = 1, MINOR = mode == "oldapi" and 0 or 1 }
     function API.RegisterExtension(def) registered.extensions[def.id] = def return true end
@@ -113,6 +113,7 @@ if mode ~= "noapi" then
         if id == "gps" then registered.calls[#registered.calls + 1] = { name, ... } end
     end
     function API.On(id, event, fn) if id == "gps" then registered.heard[event] = fn end end
+    function API.RegisterAction(id, name, fn) if id == "questie" then registered.actions[name] = fn end end
     function API.RegisterTrackerPiece(frame, show) registered.tracker = { frame = frame, show = show } end
     function API.ShowRows(key, title, rows) registered.rowsPage = { key, title, rows } return true end
     function API.CanShowQuestRewards() return true end
@@ -400,6 +401,16 @@ if mode == "data" then
     registered.heard.routeCleared()
     Check(LastTargets() == "", "its own route cleared short of the end: gone")
     inLog[600] = nil
+    -- The GPS's following of a tracked quest: no wait once Questie is
+    -- ready, and the quest focused in its tracker (2026-12-11).
+    local actions = registered.actions
+    Check(type(actions.loading) == "function" and actions.loading() == false, "ready: the GPS's following waits no more")
+    _G.Questie.db = { char = { TrackerFocus = 600 } }
+    Check(actions.focusedQuest() == 600, "the quest focused in Questie's tracker")
+    _G.Questie.db.char.TrackerFocus = "600 2"
+    Check(actions.focusedQuest() == 600, "a focused objective's quest")
+    _G.Questie.db = nil
+    Check(actions.focusedQuest() == nil, "none focused")
     -- What Questie keeps off its lists, and another race's or class's, are left out.
     Check(byName["The Mad King"] == nil, "a quest Questie hides is left out")
     Check(byName["Kept Off The Map"] ~= nil, "one it keeps off its map only stays")
