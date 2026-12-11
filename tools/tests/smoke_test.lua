@@ -86,6 +86,12 @@ _G.C_AddOns = { IsAddOnLoaded = function(name) return name == "Questie" and mode
 _G.strsplit = function(sep, s) local out = {} for p in s:gmatch("[^" .. sep .. "]+") do out[#out + 1] = p end return table.unpack(out) end
 _G.unpack = table.unpack
 _G.tinsert, _G.tremove = table.insert, table.remove
+-- A post-hook, as the game runs one: the original first, then the hook.
+_G.hooksecurefunc = function(t, name, fn)
+    if type(t) ~= "table" then t, name, fn = _G, t, name end
+    local orig = t[name]
+    t[name] = function(...) local r = orig(...) fn(...) return r end
+end
 
 local printed = {}
 _G.print = function(...)
@@ -186,10 +192,13 @@ local zoneDB = { GetUiMapIdByAreaId = function(_, areaId) return areaId == 85 an
 -- Questie's tracker frame and module, its own show counted.
 local trackerShows = 0
 local trackerModule = { Show = function() trackerShows = trackerShows + 1 end }
+-- Questie's map icon tooltip, which shows itself on the icon's hover.
+local mapIconTooltip = { ShowOnTooltip = function() end }
 if mode == "questie" or mode == "data" then
     _G.Questie = { API = { RegisterOnReady = function(fn) onReady = fn end, RegisterForQuestUpdates = function(fn) questUpdate = fn end } }
     _G.QuestieLoader = { ImportModule = function(_, name)
         if name == "TrackerMenu" then return trackerMenu end
+        if name == "MapIconTooltip" then return mapIconTooltip end
         if mode == "data" and name == "QuestieDB" then return questDB end
         if mode == "data" and name == "ZoneDB" then return zoneDB end
         if mode == "data" and name == "QuestieTracker" then return trackerModule end
@@ -411,6 +420,54 @@ if mode == "data" then
     Check(actions.focusedQuest() == 600, "a focused objective's quest")
     _G.Questie.db = nil
     Check(actions.focusedQuest() == nil, "none focused")
+    -- An Alt-click on one of Questie's map icons: the GPS asks what it is
+    -- (2026-12-11: the route named the spot's numbers, no quest).
+    local quest600 = { Id = 600 }
+    local icon = { UiMapID = 1413, x = 45.5, y = 60.25, miniMapIcon = false,
+                   data = { Id = 600, QuestData = quest600, Type = "monster", Name = "Barrens Giraffe" } }
+    inLog[600] = true
+    local spot = actions.mapIcon(icon)
+    Check(spot and spot.name == "Kolkar Leaders: objective" and spot.questID == 600, "an objective's icon: its quest, in the log")
+    Check(spot and spot.mapID == 1413 and spot.x == 0.455 and spot.y == 0.6025, "at the icon's own spot")
+    Check(spot and spot.npcName == "Barrens Giraffe" and spot.category == "questie", "its creature for the Target button")
+    registered.heard.routeStarted(spot)
+    Check(LastTargets() ~= "", "a route to it brings the quest's creatures under the arrow")
+    registered.heard.routeStarted({ name = "Orgrimmar", category = "city" })
+    inLog[600] = nil
+    icon.data.Type = "available"
+    spot = actions.mapIcon(icon)
+    Check(spot and spot.name == "Kolkar Leaders: pickup" and spot.questID == nil and spot.npcName == nil, "a quest not taken yet: its pickup")
+    icon.data.Type = "complete"
+    Check(actions.mapIcon(icon).name == "Kolkar Leaders: turn-in", "a turn-in's icon")
+    icon.data = { Id = 3482, Type = "manual", Name = "Innkeeper Boorand" }
+    spot = actions.mapIcon(icon)
+    Check(spot and spot.name == "Innkeeper Boorand" and spot.questID == nil, "a place of Questie's own: its name")
+    icon.miniMapIcon = true
+    Check(actions.mapIcon(icon) == nil, "a minimap icon is not the map's")
+    Check(actions.mapIcon({}) == nil and actions.mapIcon(nil) == nil, "any other frame: nothing")
+    -- Its world map icons' tooltips say what the GPS's Alt-click does (2026-12-12:
+    -- "can we add \"Alt+click for GPS.\" hint to these objective tooltips").
+    local iconTip = { lines = {} }
+    function iconTip:GetOwner() return self.owner end
+    function iconTip:AddLine(text) self.lines[#self.lines + 1] = text end
+    function iconTip:Show() end
+    _G.GameTooltip, _G.WorldMapFrame = iconTip, {}
+    local pin = { owningMap = _G.WorldMapFrame }
+    local hovered = { UiMapID = 1413, x = 45.5, y = 60.25, miniMapIcon = false, GetParent = function() return pin end,
+                      data = { Id = 600, QuestData = quest600, Type = "complete", Name = "Barrens Giraffe" } }
+    iconTip.owner = hovered
+    mapIconTooltip.ShowOnTooltip(hovered, iconTip)
+    Check(iconTip.lines[1] == "Alt+click for GPS.", "a world map icon's tooltip says what an Alt-click does")
+    pin.owningMap = {}
+    mapIconTooltip.ShowOnTooltip(hovered, iconTip)
+    Check(#iconTip.lines == 1, "on another map no Alt-click is caught: no line")
+    pin.owningMap = _G.WorldMapFrame
+    mapIconTooltip.ShowOnTooltip(hovered, iconTip, {})
+    Check(#iconTip.lines == 1, "a hovered path's tooltip: no line")
+    registered.gps = false
+    mapIconTooltip.ShowOnTooltip(hovered, iconTip)
+    Check(#iconTip.lines == 1, "without the GPS: no line")
+    registered.gps = true
     -- What Questie keeps off its lists, and another race's or class's, are left out.
     Check(byName["The Mad King"] == nil, "a quest Questie hides is left out")
     Check(byName["Kept Off The Map"] ~= nil, "one it keeps off its map only stays")

@@ -456,6 +456,50 @@ if API.RegisterAction then
     end)
     -- True until Questie has said it is ready: the GPS holds its following.
     API.RegisterAction("questie", "loading", function() return not ns.settled end)
+    -- One of Questie's icons on the world map, handed over by the GPS's
+    -- Alt-click: its own spot, named for its quest and what stands there.
+    local ICON_KINDS = { available = { "DEST_PICKUP_FMT", "STEP_GIVER", ICON_AVAILABLE },
+                         complete = { "DEST_TURN_IN_FMT", "STEP_TURN_IN", ICON_TURN_IN },
+                         objective = { "DEST_OBJECTIVE_FMT", "STEP_OBJECTIVE", ICON_IN_PROGRESS } }
+    local function MapIconDest(frame)
+        if not (ready and type(frame) == "table") or frame.miniMapIcon then return nil end
+        local data, mapID, x, y = frame.data, frame.UiMapID, frame.x, frame.y
+        if not (type(data) == "table" and type(mapID) == "number" and type(x) == "number" and type(y) == "number") then return nil end
+        local dest = { mapID = mapID, x = x / 100, y = y / 100 }
+        local id = data.QuestData and data.Id
+        local questName = type(id) == "number" and QuestName(id)
+        if not questName then
+            -- A place of Questie's own (a trainer, a mailbox): its name.
+            dest.name = type(data.Name) == "string" and data.Name ~= "" and data.Name or nil
+            return dest
+        end
+        local kind = ICON_KINDS[data.Type] or ICON_KINDS.objective
+        dest.name, dest.step, dest.icon, dest.category = sformat(L[kind[1]], questName), L[kind[2]], kind[3], KEY
+        -- In the log: the GPS tracks it, an objective's creatures go under its arrow.
+        if C_QuestLog.IsOnQuest(id) then
+            dest.questID = id
+            if kind == ICON_KINDS.objective then
+                objectiveQuest[dest.name] = id
+                if data.Type == "monster" or data.Type == "killcredit" then dest.npcName = data.Name end
+            end
+        end
+        return dest
+    end
+    API.RegisterAction("questie", "mapIcon", MapIconDest)
+    -- Its icons' tooltips on the world map say what the GPS's Alt-click does
+    -- there, where it leads somewhere.
+    function ns.HintMapIcons()
+        local tips = QuestieLoader:ImportModule("MapIconTooltip")
+        if not (type(tips) == "table" and type(tips.ShowOnTooltip) == "function") then return end
+        hooksecurefunc(tips, "ShowOnTooltip", function(icon, tooltip, owner)
+            if owner or tooltip ~= GameTooltip or tooltip:GetOwner() ~= icon or not API.HasAction("gps", "navigate") then return end
+            local pin = icon:GetParent()
+            if not (pin and pin.owningMap == WorldMapFrame and MapIconDest(icon)) then return end
+            local green = GREEN_FONT_COLOR
+            tooltip:AddLine(L["ALT_CLICK_GPS"], green and green.r or 0.1, green and green.g or 1, green and green.b or 0.1)
+            tooltip:Show()
+        end)
+    end
 end
 
 -- The GPS looks again at the quest it follows: Questie's spots are up, or
@@ -1418,6 +1462,7 @@ local function OnReady()
     events:RegisterEvent("PLAYER_LEVEL_UP")
     WatchZone()
     if ns.InstallTrackerMenu then ns.InstallTrackerMenu() end
+    if ns.HintMapIcons then ns.HintMapIcons() end
     Relist()
 end
 
