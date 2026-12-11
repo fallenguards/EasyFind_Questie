@@ -428,6 +428,11 @@ if mode == "data" then
     inLog[600] = true
     local spot = actions.mapIcon(icon)
     Check(spot and spot.name == "Kolkar Leaders: objective" and spot.questID == 600, "an objective's icon: its quest, in the log")
+    -- Our centered copies of the game's "!" and "?" (tools/center_icons.py), shipped beside the code.
+    local tex = spot and type(spot.icon) == "string" and spot.icon:match("textures\\(.+)$")
+    local file = tex and io.open(dir .. "/textures/" .. tex .. ".tga", "rb")
+    Check(file ~= nil, "the objective's icon is our centered file, on disk")
+    if file then file:close() end
     Check(spot and spot.mapID == 1413 and spot.x == 0.455 and spot.y == 0.6025, "at the icon's own spot")
     Check(spot and spot.npcName == "Barrens Giraffe" and spot.category == "questie", "its creature for the Target button")
     registered.heard.routeStarted(spot)

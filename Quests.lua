@@ -19,7 +19,11 @@ local ICON = "Interface\\AddOns\\EasyFind_Questie\\quest"
 local MAX_SOURCES = 12    -- drop sources read for an item objective
 -- The game's quest marks: ! to pick up, ? in the log (gray until done), a
 -- check once turned in (the ready-check mark).
-local ICON_AVAILABLE, ICON_TURN_IN, ICON_IN_PROGRESS, ICON_DONE = 132049, 132048, 365195, 136814
+-- The game's gossip "!" and "?", centered (tools/center_icons.py): its own
+-- files set the "?" 1.5 px right of the middle.
+local ART = "Interface\\AddOns\\EasyFind_Questie\\textures\\"
+local ICON_AVAILABLE, ICON_TURN_IN, ICON_IN_PROGRESS = ART .. "quest_available", ART .. "quest_turnin", ART .. "quest_incomplete"
+local ICON_DONE = 136814
 
 local C_QuestLog, C_Map = C_QuestLog, C_Map
 local IsShiftKeyDown, IsAltKeyDown, IsControlKeyDown = IsShiftKeyDown, IsAltKeyDown, IsControlKeyDown
