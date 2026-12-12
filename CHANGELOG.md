@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.6.0] - 2026-12-11
+
+- Alt-click one of Questie's icons on the world map for directions to its quest, and its tooltip says so (EasyFind: GPS Navigation Extension 1.16.0).
+- The GPS's new Follow the quest you track setting and its Directions to focused quest key lead to each quest's next step from Questie's data, and follow the quest focused in Questie's tracker (EasyFind: GPS Navigation Extension 1.16.0).
+- The "!" and "?" on quest rows and at a route's end sit in the middle of their circle instead of off to the right.
+
 ## [1.5.0] - 2026-12-09
 
 - A dungeon's page in EasyFind 5.12.0 lists the quests Questie files under that dungeon.
@@ -39,7 +45,7 @@
 ## [1.1.0] - 2026-11-03
 
 - A quest's name alone finds it in EasyFind's search; no need to type "quest" or "@quest" first.
-- Directions in Questie's own quest tracker menu: right-click a tracked quest and pick Directions.
+- Directions in Questie's own quest tracker menu: right-click a tracked quest and pick Directions (with EasyFind: GPS Navigation Extension).
 - Quests the game names alike in one chain say which part they are, such as "The Forging of Quel'Serrar (part 1)" and "(part 2)".
 - A quest you are not yet high enough for says the level once: "Needs level 60", no longer "Needs level 60: Level 60".
 - No longer requires Questie: with Questie turned off it stays quiet instead of failing to load.
@@ -49,7 +55,7 @@
 
 - Search Questie's quests by name from EasyFind's search bar.
 - Each result shows the quest's level, zone and quest giver, and whether it's available, in your log or ready to turn in.
-- Click a quest for directions to the quest giver, your next objective or the turn-in.
+- Click a quest for directions to the quest giver, your next objective or the turn-in (with EasyFind: GPS Navigation Extension).
 - Hover a quest to see its objectives and your progress.
 - `@quest` lists only quests, with your quest log first.
 - Filter by quest state and limit the list to your current zone.
