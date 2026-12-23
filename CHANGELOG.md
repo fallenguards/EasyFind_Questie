@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.0] - 2026-12-23
+
+- Ctrl on a quest shows its whole chain under Needed first, This quest and Leads to, with every quest a branch needs and every quest it leads to (EasyFind 5.12.0 or later).
+- A quest you cannot take yet names the quest it needs first on its row, and hovering it gives Questie's reason, such as "Not available: Reputation too low".
+- Quest rows say Daily, Weekly, Raid, Dungeon, PvP, Elite or Repeatable after the level, and those words find them, such as "dailies" or "raid".
+- Shift-click on a quest row links the quest in chat for anyone to click, and the row's hint says so. Its rewards moved to Show Rewards in the row's right-click menu, under Questie.
+
 ## [1.6.0] - 2026-12-11
 
 - Alt-click one of Questie's icons on the world map for directions to its quest, and its tooltip says so (EasyFind: GPS Navigation Extension 1.16.0).
