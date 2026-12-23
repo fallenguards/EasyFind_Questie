@@ -843,8 +843,10 @@ local function Where(id, zone)
     return zone or giver
 end
 
-local function Compose(key, need, level, where)
+-- why: the quest still needed first, for one not available.
+local function Compose(key, need, level, where, why)
     local state = key == "STATE_NEEDS_LEVEL" and sformat(L[key], need) or L[key]
+    if why then state = sformat(L["STATE_NEEDS_FIRST_FMT"], why) end
     -- "Needs level 60" says it already: no "Level 60" after it.
     if level and level > 0 and not (key == "STATE_NEEDS_LEVEL" and need == level) then
         local said = sformat(L["LEVEL_FMT"], level)
@@ -857,8 +859,8 @@ local KEY_ICON = { STATE_TURN_IN = ICON_TURN_IN, STATE_IN_LOG = ICON_IN_PROGRESS
 
 -- A row's subtext and the game's mark for its state, gray for a quest the
 -- player cannot pick up yet.
-local function Paint(row, key, need, level, where)
-    row.searchCommandDesc = Compose(key, need, level, where)
+local function Paint(row, key, need, level, where, why)
+    row.searchCommandDesc = Compose(key, need, level, where, why)
     row.icon = KEY_ICON[key] or ICON_AVAILABLE
     row.iconDimmed = (key == "STATE_NEEDS_LEVEL" or key == "STATE_UNAVAILABLE") or nil
 end
@@ -965,6 +967,8 @@ local S = {
     -- Questie's links: a quest's row, the quests it needs first (a number,
     -- or a list for several) and the quests that need it (the same).
     slot = {}, pre = {}, leads = {},
+    -- The name of the quest it still needs.
+    why = {},
     queue = nil, at = 1, named = nil,
     passAt = 1, fresh = false, changed = false, force = false, scheduled = false,
     here = nil, near = {},
@@ -1042,6 +1046,36 @@ Chain = function(id)
     After(id)
     if #out < 2 then return nil end
     return out, before
+end
+
+-- A needed quest by its row's name; one named as the asking quest, with no
+-- part number, says its level.
+local function NeededName(p, id)
+    local name = Labeled(p, QuestName(p))
+    if name ~= QuestName(id) then return name end
+    local level = Q.db.QueryQuestSingle(p, "questLevel")
+    return level and level > 0 and sformat(L["SAME_NAME_LEVEL_FMT"], name, level) or name
+end
+
+-- The first listed quest the quest still needs, by its row's name: one of its
+-- either-or quests when none is done, else one of those it needs all of.
+local function MissingFirst(id)
+    local done = C_QuestLog.IsQuestFlaggedCompleted
+    local single = Q.db.QueryQuestSingle(id, "preQuestSingle")
+    if type(single) == "table" and #single > 0 then
+        local first
+        for j = 1, #single do
+            if done(single[j]) then first = false break end
+            if first == nil and S.slot[single[j]] then first = single[j] end
+        end
+        if first then return NeededName(first, id) end
+    end
+    local group = Q.db.QueryQuestSingle(id, "preQuestGroup")
+    for j = 1, type(group) == "table" and #group or 0 do
+        local p = math.abs(group[j])
+        if not done(p) and S.slot[p] then return NeededName(p, id) end
+    end
+    return nil
 end
 
 local function ReadQuest(id)
@@ -1126,9 +1160,10 @@ local function Pass(budget)
         local row = rows[i]
         local onQuest = C_QuestLog.IsOnQuest(row.questId)
         local key = StateKey(row.questId, onQuest, level, need[i])
-        if key ~= keys[i] then
-            keys[i] = key
-            Paint(row, key, need[i], S.level[i], S.where[i])
+        local why = key == "STATE_UNAVAILABLE" and MissingFirst(row.questId) or false
+        if key ~= keys[i] or why ~= S.why[i] then
+            keys[i], S.why[i] = key, why
+            Paint(row, key, need[i], S.level[i], S.where[i], why or nil)
             row.inLog = onQuest or nil
             S.changed = true
         end
@@ -1261,6 +1296,18 @@ local function State(id)
     return nil
 end
 
+-- Why the quest is not available, in Questie's own brief words, read only
+-- for the row under the cursor (too slow for every quest).
+local function Unavailable(id)
+    local verbose = Q.db.IsDoableVerbose
+    if type(verbose) == "function" then
+        local text = verbose(id, true, true)
+        local reason = type(text) == "string" and text:match("^[^:\239]+[:\239][\128-\191]*%s*(.+)$")
+        if reason and reason ~= "" then return sformat(L["UNAVAILABLE_FMT"], reason) end
+    end
+    return L["STATE_UNAVAILABLE"]
+end
+
 local function Tooltip(row, tt)
     local id = row.questId
     if not (ready and id) then return false end
@@ -1292,7 +1339,8 @@ local function Tooltip(row, tt)
         tt:AddLine(at and sformat(L["ENDS_AT_IN_FMT"], ender, at) or sformat(L["ENDS_AT"], ender), 1, 1, 1)
     end
     local state, r, g, b = State(id)
-    if state then tt:AddLine(state, r, g, b) end
+    if state then tt:AddLine(state, r, g, b)
+    else tt:AddLine(Unavailable(id), 1, 0.25, 0.25, true) end
     -- A link's row: the sender's progress, against Questie's objectives.
     if row.shared then
         local quest = Q.db.GetQuest(id)

@@ -157,6 +157,10 @@ local quests = {
     [902] = { name = "The Binding", preQuestGroup = { 900, 901 } },
     [903] = { name = "The First Way", preQuestSingle = { 902 } },
     [904] = { name = "The Second Way", preQuestSingle = { 902 } },
+    -- One name at three levels, the chain forked: no part numbers.
+    [906] = { name = "Gulch Duty", questLevel = 19 },
+    [907] = { name = "Gulch Duty", questLevel = 29, preQuestSingle = { 906 } },
+    [908] = { name = "Gulch Duty", questLevel = 39, preQuestSingle = { 906 } },
 }
 local corrections = { hiddenQuests = { [80324] = true, [80325] = true, [400] = "HIDE_ON_MAP", [401] = true } }
 local questEvent = { IsEventQuest = function(id) return id == 401 end }
@@ -342,6 +346,9 @@ if mode == "data" then
         and forging.questChain == true and forging.questId == 7508,
         "alike names one chain links are one row, its parts numbered in order: " .. tostring(parts[1] and parts[1].name))
     Check(byId[7509] == nil, "no row for a part of its own")
+    local partTwo = tostring(parts[2] and parts[2].searchCommandDesc)
+    Check(partTwo:find("^Needs The Forging of Quel'Serrar %(part 1%) first") ~= nil,
+        "a part names the part it needs first: " .. partTwo)
     Check(byId[7507] == "Foror's Compendium", "a name of its own keeps it")
     local twins = byName["Twin Errand"] or {}
     Check(twins.questGroup ~= nil and #twins.questGroup == 2 and twins.questChain == nil
@@ -386,6 +393,25 @@ if mode == "data" then
     local heads = {}
     for _, r in ipairs((registered.rowsPage or {})[3] or {}) do if r.heading then heads[#heads + 1] = r.heading end end
     Check(table.concat(heads, " / ") == "Needed first / This quest / Leads to", "under headings: " .. table.concat(heads, " / "))
+    local gulch = ""
+    for _, m in ipairs((byName["Gulch Duty"] or {}).questGroup or {}) do
+        if m.questId == 907 then gulch = tostring(m.searchCommandDesc) end
+    end
+    Check(gulch:find("^Needs Gulch Duty %(level 19%) first") ~= nil,
+        "one needing a quest of its own name and no part number says that one's level: " .. gulch)
+    local binding = (byName["The Binding"] or {}).searchCommandDesc or ""
+    Check(binding:find("^Needs Gather the Scrolls first") ~= nil, "a quest not available names what it needs first: " .. binding)
+    -- Hovered, Questie's own reason in its brief words, the leading word taken off.
+    for _, case in ipairs({ { "Unavailable: Reputation too low", "Not available: Reputation too low" },
+                            { "\228\184\141\229\143\175\231\148\168\239\188\154\229\163\176\230\156\155", "Not available: \229\163\176\230\156\155" } }) do
+        questDB.IsDoableVerbose = function() return case[1] end
+        local lines = {}
+        pcall(provider.tooltip, byName["The Binding"] or {}, { SetText = function() end, AddLine = function(_, t) lines[#lines + 1] = t end })
+        local found = false
+        for _, t in ipairs(lines) do if t == case[2] then found = true end end
+        Check(found, "the tooltip gives Questie's reason: " .. case[2])
+    end
+    questDB.IsDoableVerbose = nil
     -- Shift lists the quest's item rewards, as a boss's loot (2026-11-25).
     Check(provider.hint(foror).shift == "Rewards", "Shift's word: its rewards")
     held.shift = true
