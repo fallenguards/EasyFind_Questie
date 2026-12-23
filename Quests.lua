@@ -365,32 +365,22 @@ local function ChainPage(chain, before)
     return page
 end
 
--- Shift lists a quest's item rewards, as a boss's loot, where EasyFind has
--- them (5.8 on Forever, Era, TBC); elsewhere it links the quest in chat.
+-- A quest's item rewards, as a boss's loot, where EasyFind has them (5.8 on
+-- Forever, Era, TBC): on the right-click menu.
 local function Rewarding()
     return API.CanShowQuestRewards ~= nil and API.CanShowQuestRewards() == true
 end
 
+-- A sentence, as a table's words put Shift last.
 local function Hint(row)
     local id = row.questId
     if not (ready and id) then return nil end
-    local onQuest = C_QuestLog.IsOnQuest(id)
-    local click = L["HINT_GIVER"]
-    if onQuest then click = IsDone(id) and L["HINT_TURN_IN"] or L["HINT_OBJECTIVE"] end
-    -- Ctrl lists the quest's whole chain, where it is in one; tracking is
-    -- on the right-click menu (2026-11-25).
-    local ctrl = API.ShowRows and Chain(id) and L["HINT_CHAIN"] or nil
     -- A name's quests: the click lists them, the rest act on the current one.
+    local click = L["HINT_GPS"]
     if row.questGroup then click = row.questChain and L["HINT_PARTS"] or L["HINT_QUESTS"] end
-    local shift = Rewarding() and L["HINT_REWARDS"] or L["HINT_LINK"]
-    return { click = click, shift = shift, alt = L["HINT_QUEST_LOG"], ctrl = ctrl }
-end
-
--- The game's quest link: the log's own for a quest in it, built for any other.
-local function QuestLink(id, name)
-    local link = C_QuestLog.IsOnQuest(id) and GetQuestLink and GetQuestLink(id)
-    if link then return link end
-    return sformat("|cffffff00|Hquest:%d:%d|h[%s]|h|r", id, Q.db.QueryQuestSingle(id, "questLevel") or 0, name)
+    local s = L["HINT_CLICK"] .. ": " .. click .. " | Shift: " .. L["HINT_LINK"]
+    if API.ShowRows and Chain(id) then s = s .. " | Ctrl: " .. L["HINT_CHAIN"] end
+    return s .. " | Alt: " .. L["HINT_QUEST_LOG"]
 end
 
 local function InsertChatLink(link)
@@ -400,6 +390,20 @@ local function InsertChatLink(link)
     elseif not (ChatEdit_InsertLink and ChatEdit_InsertLink(link)) and ChatFrame_OpenChat then
         ChatFrame_OpenChat(link)
     end
+end
+
+-- The game's own quest link where it has one (a quest in the log), else one
+-- built under the quest's own name. A sent line keeps a link only in the
+-- game's shape: on Forever its level is 0, on the classic clients the quest's.
+local function LinkQuest(row)
+    local id = row.questId
+    local link = GetQuestLink and GetQuestLink(id)
+    if not link or link == "" then
+        local forever = WOW_PROJECT_CAMELOT ~= nil and WOW_PROJECT_ID == WOW_PROJECT_CAMELOT
+        local level = forever and 0 or Q.db.QueryQuestSingle(id, "questLevel") or 0
+        link = sformat("|cffffff00|Hquest:%d:%d|h[%s]|h|r", id, level, row.baseName or row.name)
+    end
+    InsertChatLink(link)
 end
 
 local function OpenQuestLog(id)
@@ -416,16 +420,12 @@ local function OpenQuestLog(id)
     end
 end
 
--- Shift lists its item rewards (else links it in chat; the link is on the
--- right-click menu either way), Alt opens the log to it, Ctrl lists its
--- chain in order (EasyFind 5.8, API MINOR 14); a plain click asks the GPS.
+-- Shift links it in chat, Alt opens the log to it, Ctrl lists its chain in
+-- order (EasyFind 5.8, API MINOR 14); a plain click asks the GPS.
 local function Select(row)
     local id = row.questId
     if not (ready and id) then return end
-    if IsShiftKeyDown() then
-        if Rewarding() then return API.ShowQuestRewards(id, row.baseName or row.name) end
-        return InsertChatLink(QuestLink(id, row.name))
-    end
+    if IsShiftKeyDown() then return LinkQuest(row) end
     if IsAltKeyDown() then return OpenQuestLog(id) end
     if IsControlKeyDown() then
         local chain, before = nil, 0
@@ -766,7 +766,10 @@ local function QuestieMenu(row)
     local id = row.questId
     if not (ready and id and Questie and Q.tracker) then return nil end
     local rows = {}
-    rows[#rows + 1] = Action(L["MENU_LINK_CHAT"], function() InsertChatLink(QuestLink(id, row.name)) end)
+    rows[#rows + 1] = Action(L["MENU_LINK_CHAT"], function() LinkQuest(row) end)
+    if Rewarding() then
+        rows[#rows + 1] = Action(L["MENU_REWARDS"], function() API.ShowQuestRewards(id, row.baseName or row.name) end)
+    end
     if not C_QuestLog.IsOnQuest(id) then return rows end
     local quest = Q.db.GetQuest(id)
     if not quest then return rows end

@@ -215,6 +215,7 @@ if mode == "questie" or mode == "data" then
         if mode == "data" and name == "QuestieDB" then return questDB end
         if mode == "data" and name == "ZoneDB" then return zoneDB end
         if mode == "data" and name == "QuestieTracker" then return trackerModule end
+        if mode == "data" and name == "TrackerUtils" then return {} end
         if mode == "data" and name == "QuestieCorrections" then return corrections end
         if mode == "data" and name == "QuestieEvent" then return questEvent end
         if mode == "data" and name == "QuestiePlayer" then return questPlayer end
@@ -357,9 +358,9 @@ if mode == "data" then
     Check(twins.questGroup ~= nil and #twins.questGroup == 2 and twins.questChain == nil
         and tostring(twins.searchCommandDesc):find("^2 quests%. ") ~= nil,
         "alike names with no link are one row too, saying how many: " .. tostring(twins.searchCommandDesc))
-    local hint = provider.hint(forging)
-    Check(type(hint) == "table" and hint.click == "All parts" and provider.hint(twins).click == "All quests",
-        "its click's word: all of them")
+    local hint = tostring(provider.hint(forging))
+    Check(hint:find("^Click: All parts | ") ~= nil and tostring(provider.hint(twins)):find("^Click: All quests | ") ~= nil,
+        "its click's word: all of them: " .. hint)
     Check(pcall(provider.select, forging) and registered.rowsPage ~= nil and registered.rowsPage[1] == "questie"
         and registered.rowsPage[2] == "The Forging of Quel'Serrar" and registered.rowsPage[3][1].questId == 7508
         and registered.rowsPage[3][2].questId == 7509, "a click lists its parts, in order")
@@ -367,8 +368,9 @@ if mode == "data" then
     -- quest in none offers no Ctrl (2026-11-25: tracking moved to the
     -- right-click menu).
     local foror = byName["Foror's Compendium"] or {}
-    Check(provider.hint(foror).ctrl == "Quest chain" and provider.hint(twins).ctrl == nil,
-        "Ctrl's word: the chain where there is one")
+    Check(provider.hint(foror) == "Click: GPS | Shift: Link | Ctrl: Show chain | Alt: Quest log"
+        and tostring(provider.hint(twins)):find("Ctrl", 1, true) == nil,
+        "the gestures in order, Ctrl's chain where there is one: " .. tostring(provider.hint(foror)))
     registered.rowsPage = nil
     held.ctrl = true
     local chainOk = pcall(provider.select, foror)
@@ -419,13 +421,42 @@ if mode == "data" then
         Check(found, "the tooltip gives Questie's reason: " .. case[2])
     end
     questDB.IsDoableVerbose = nil
-    -- Shift lists the quest's item rewards, as a boss's loot (2026-11-25).
-    Check(provider.hint(foror).shift == "Rewards", "Shift's word: its rewards")
-    held.shift = true
-    local rewardsOk = pcall(provider.select, foror)
-    held.shift = nil
-    Check(rewardsOk and registered.rewards and registered.rewards[1] == 7507 and registered.rewards[2] == "Foror's Compendium",
-        "Shift lists the quest's rewards")
+    -- Shift links the game's own quest link in chat, else one built in the
+    -- game's shape (level 0 on Forever); the rewards are on the menu.
+    local linked
+    local gameLinks = { [7507] = "GAME:7507" }
+    rawset(env, "GetQuestLink", function(id) return gameLinks[id] end)
+    rawset(env, "ChatEdit_GetActiveWindow", function() return nil end)
+    rawset(env, "ChatEdit_InsertLink", function() return false end)
+    rawset(env, "ChatFrame_OpenChat", function(text) linked = text end)
+    local function ShiftClick(row)
+        linked = nil
+        held.shift = true
+        local clicked = pcall(provider.select, row)
+        held.shift = nil
+        return clicked
+    end
+    registered.rewards = nil
+    Check(ShiftClick(foror) and linked == "GAME:7507" and registered.rewards == nil,
+        "Shift links the game's quest link: " .. tostring(linked))
+    ShiftClick(parts[2] or {})
+    Check(linked == "|cffffff00|Hquest:7509:0|h[The Forging of Quel'Serrar]|h|r",
+        "with no game link, one built under the quest's own name: " .. tostring(linked))
+    local gulchRow = {}
+    for _, m in ipairs((byName["Gulch Duty"] or {}).questGroup or {}) do if m.questId == 907 then gulchRow = m end end
+    ShiftClick(gulchRow)
+    local classicLink = linked
+    rawset(env, "WOW_PROJECT_CAMELOT", 19)
+    rawset(env, "WOW_PROJECT_ID", 19)
+    ShiftClick(gulchRow)
+    rawset(env, "WOW_PROJECT_CAMELOT", nil)
+    rawset(env, "WOW_PROJECT_ID", nil)
+    Check(classicLink == "|cffffff00|Hquest:907:29|h[Gulch Duty]|h|r" and linked == "|cffffff00|Hquest:907:0|h[Gulch Duty]|h|r",
+        "a built link carries the quest's level, 0 on Forever: " .. tostring(classicLink) .. " / " .. tostring(linked))
+    local rewardsRow
+    for _, r in ipairs(provider.menu(foror) or {}) do if r.label == "Show Rewards" then rewardsRow = r end end
+    Check(rewardsRow ~= nil and pcall(rewardsRow.onClick) and registered.rewards and registered.rewards[1] == 7507
+        and registered.rewards[2] == "Foror's Compendium", "the menu's Show Rewards lists the quest's rewards")
     -- A route to a log quest's objective brings its open objectives' creatures under the GPS arrow
     -- (2026-12-06): by name, the ones on the player's map first, a done objective's left out.
     registered.gps = true
