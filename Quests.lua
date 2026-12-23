@@ -843,14 +843,18 @@ local function Where(id, zone)
     return zone or giver
 end
 
--- why: the quest still needed first, for one not available.
-local function Compose(key, need, level, where, why)
+-- why: the quest still needed first, for one not available; kind: its
+-- word ("Daily", "Raid"), after the level.
+local function Compose(key, need, level, where, why, kind)
     local state = key == "STATE_NEEDS_LEVEL" and sformat(L[key], need) or L[key]
     if why then state = sformat(L["STATE_NEEDS_FIRST_FMT"], why) end
+    local kindWord = kind and L["KIND_" .. kind]
     -- "Needs level 60" says it already: no "Level 60" after it.
     if level and level > 0 and not (key == "STATE_NEEDS_LEVEL" and need == level) then
-        local said = sformat(L["LEVEL_FMT"], level)
+        local said = kindWord and sformat(L["LEVEL_KIND_FMT"], level, kindWord) or sformat(L["LEVEL_FMT"], level)
         where = where and said .. ", " .. where or said
+    elseif kindWord then
+        where = where and kindWord .. ", " .. where or kindWord
     end
     return where and sformat(L["STATE_SUBTEXT_FMT"], state, where) or state
 end
@@ -859,8 +863,8 @@ local KEY_ICON = { STATE_TURN_IN = ICON_TURN_IN, STATE_IN_LOG = ICON_IN_PROGRESS
 
 -- A row's subtext and the game's mark for its state, gray for a quest the
 -- player cannot pick up yet.
-local function Paint(row, key, need, level, where, why)
-    row.searchCommandDesc = Compose(key, need, level, where, why)
+local function Paint(row, key, need, level, where, why, kind)
+    row.searchCommandDesc = Compose(key, need, level, where, why, kind)
     row.icon = KEY_ICON[key] or ICON_AVAILABLE
     row.iconDimmed = (key == "STATE_NEEDS_LEVEL" or key == "STATE_UNAVAILABLE") or nil
 end
@@ -967,8 +971,8 @@ local S = {
     -- Questie's links: a quest's row, the quests it needs first (a number,
     -- or a list for several) and the quests that need it (the same).
     slot = {}, pre = {}, leads = {},
-    -- The name of the quest it still needs.
-    why = {},
+    -- Its kind ("DAILY", "RAID"), the name of the quest it still needs.
+    kind = {}, why = {},
     queue = nil, at = 1, named = nil,
     passAt = 1, fresh = false, changed = false, force = false, scheduled = false,
     here = nil, near = {},
@@ -1078,6 +1082,23 @@ local function MissingFirst(id)
     return nil
 end
 
+-- Its kind as Questie files it, the first that fits; and the search words
+-- of every kind it is.
+local KINDS = { { "RAID", "IsRaidQuest" }, { "DUNGEON", "IsDungeonQuest" }, { "PVP", "IsPvPQuest" },
+                { "ELITE", "IsGroupQuest" }, { "DAILY", "IsDailyQuest" }, { "WEEKLY", "IsWeeklyQuest" },
+                { "REPEATABLE", "IsRepeatable" } }
+local function Kind(id, keywords)
+    local first
+    for i = 1, #KINDS do
+        local fn = Q.db[KINDS[i][2]]
+        if type(fn) == "function" and fn(id) then
+            first = first or KINDS[i][1]
+            for word in L["KIND_WORDS_" .. KINDS[i][1]]:gmatch("%S+") do keywords[#keywords + 1] = word end
+        end
+    end
+    return first
+end
+
 local function ReadQuest(id)
     if not Listed(id) then return end
     local name = QuestName(id)
@@ -1107,6 +1128,9 @@ local function ReadQuest(id)
         keywords = keywords or {}
         for word in wings:gmatch("%S+") do keywords[#keywords + 1] = word end
     end
+    keywords = keywords or {}
+    local kind = Kind(id, keywords)
+    if #keywords == 0 then keywords = nil end
     S.rows[n] = { name = name, baseName = name, slot = n, questId = id, keywords = keywords,
                   mapID = MapOfArea(area) or EntityMap(FirstGiver(id)) }
     S.slot[id] = n
@@ -1116,6 +1140,7 @@ local function ReadQuest(id)
     for j = 1, type(group) == "table" and #group or 0 do Linked(math.abs(group[j]), id) end
     local nextId = Q.db.QueryQuestSingle(id, "nextQuestInChain")
     if nextId and nextId ~= 0 then Linked(id, nextId) end
+    S.kind[n] = kind or false
     S.need[n] = Q.db.QueryQuestSingle(id, "requiredLevel") or false
     S.level[n] = Q.db.QueryQuestSingle(id, "questLevel") or false
     S.where[n] = Where(id, zone) or false
@@ -1163,7 +1188,7 @@ local function Pass(budget)
         local why = key == "STATE_UNAVAILABLE" and MissingFirst(row.questId) or false
         if key ~= keys[i] or why ~= S.why[i] then
             keys[i], S.why[i] = key, why
-            Paint(row, key, need[i], S.level[i], S.where[i], why or nil)
+            Paint(row, key, need[i], S.level[i], S.where[i], why or nil, S.kind[i] or nil)
             row.inLog = onQuest or nil
             S.changed = true
         end

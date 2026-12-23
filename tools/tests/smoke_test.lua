@@ -161,6 +161,8 @@ local quests = {
     [906] = { name = "Gulch Duty", questLevel = 19 },
     [907] = { name = "Gulch Duty", questLevel = 29, preQuestSingle = { 906 } },
     [908] = { name = "Gulch Duty", questLevel = 39, preQuestSingle = { 906 } },
+    -- A daily.
+    [905] = { name = "Daily Bread", questLevel = 10 },
 }
 local corrections = { hiddenQuests = { [80324] = true, [80325] = true, [400] = "HIDE_ON_MAP", [401] = true } }
 local questEvent = { IsEventQuest = function(id) return id == 401 end }
@@ -196,6 +198,7 @@ local questDB = {
     QueryItemSingle = function(id, field) return field == "npcDrops" and itemDrops[id] or nil end,
     GetQuest = function(id) return objectiveData[id] and { ObjectiveData = objectiveData[id] } or nil end,
     IsDoable = function() return false end,
+    IsDailyQuest = function(id) return id == 905 end,
 }
 for id in pairs(quests) do questDB.QuestPointers[id] = true end
 local zoneDB = { GetUiMapIdByAreaId = function(_, areaId) return areaId == 85 and 1420 or areaId == 1717 and 1413 or nil end }
@@ -401,6 +404,10 @@ if mode == "data" then
         "one needing a quest of its own name and no part number says that one's level: " .. gulch)
     local binding = (byName["The Binding"] or {}).searchCommandDesc or ""
     Check(binding:find("^Needs Gather the Scrolls first") ~= nil, "a quest not available names what it needs first: " .. binding)
+    local daily = byName["Daily Bread"] or {}
+    local dailyWords = " " .. table.concat(daily.keywords or {}, " ") .. " "
+    Check(dailyWords:find(" dailies ", 1, true) ~= nil and (daily.searchCommandDesc or ""):find("Level 10 Daily", 1, true) ~= nil,
+        "a daily answers to dailies and says so: " .. tostring(daily.searchCommandDesc))
     -- Hovered, Questie's own reason in its brief words, the leading word taken off.
     for _, case in ipairs({ { "Unavailable: Reputation too low", "Not available: Reputation too low" },
                             { "\228\184\141\229\143\175\231\148\168\239\188\154\229\163\176\230\156\155", "Not available: \229\163\176\230\156\155" } }) do
