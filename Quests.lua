@@ -351,6 +351,20 @@ end
 -- A quest's chain, its quests' rows in order (below, with the walk's state).
 local Chain
 
+-- The chain's page: what comes first, the quest, what it leads to, each
+-- under its heading (EasyFind 5.12, API MINOR 18); a plain list before it.
+local function ChainPage(chain, before)
+    if (API.MINOR or 0) < 18 then return chain end
+    local page = {}
+    if before > 0 then page[#page + 1] = { heading = L["CHAIN_BEFORE"] } end
+    for i = 1, #chain do
+        if i == before + 1 then page[#page + 1] = { heading = L["CHAIN_THIS"] } end
+        if i == before + 2 then page[#page + 1] = { heading = L["CHAIN_AFTER"] } end
+        page[#page + 1] = chain[i]
+    end
+    return page
+end
+
 -- Shift lists a quest's item rewards, as a boss's loot, where EasyFind has
 -- them (5.8 on Forever, Era, TBC); elsewhere it links the quest in chat.
 local function Rewarding()
@@ -414,8 +428,9 @@ local function Select(row)
     end
     if IsAltKeyDown() then return OpenQuestLog(id) end
     if IsControlKeyDown() then
-        local chain = API.ShowRows and Chain(id)
-        if chain then API.ShowRows(KEY, sformat(L["CHAIN_FMT"], chain[1].baseName or chain[1].name), chain) end
+        local chain, before = nil, 0
+        if API.ShowRows then chain, before = Chain(id) end
+        if chain then API.ShowRows(KEY, sformat(L["CHAIN_FMT"], row.baseName or row.name), ChainPage(chain, before)) end
         return
     end
     -- A name's quests: all of them in order, on a page (EasyFind 5.8, API
@@ -947,8 +962,9 @@ end
 -- states (a full rebuild per update stuttered ~100 ms over 5,000 quests).
 local S = {
     rows = {}, need = {}, level = {}, where = {}, key = {}, order = nil,
-    -- Questie's links: a quest's row, the quest before it and after it.
-    slot = {}, before = {}, after = {},
+    -- Questie's links: a quest's row, the quests it needs first (a number,
+    -- or a list for several) and the quests that need it (the same).
+    slot = {}, pre = {}, leads = {},
     queue = nil, at = 1, named = nil,
     passAt = 1, fresh = false, changed = false, force = false, scheduled = false,
     here = nil, near = {},
@@ -974,34 +990,58 @@ local function Listed(id)
     return true
 end
 
--- One quest leads to another. Its own next quest wins over another's
--- prerequisite; otherwise the first link read stands.
-local function Linked(a, b, firm)
-    if a == b then return end
-    if firm or S.after[a] == nil then S.after[a] = b end
-    if firm or S.before[b] == nil then S.before[b] = a end
+-- A number, or a list once there are several.
+local function Push(map, key, id)
+    local had = map[key]
+    if had == nil then map[key] = id
+    elseif type(had) == "number" then if had ~= id then map[key] = { had, id } end
+    else had[#had + 1] = id end
 end
 
+local function Each(v, fn)
+    if type(v) == "number" then return fn(v) end
+    for i = 1, v and #v or 0 do fn(v[i]) end
+end
+
+-- One quest leads to another: every link kept, so a quest that needs two
+-- others first shows both, and one that leads two ways shows each way.
+local function Linked(a, b)
+    if a == b then return end
+    Push(S.pre, b, a)
+    Push(S.leads, a, b)
+end
+
+-- The quest's chain: every listed quest it needs first, each after the ones
+-- it needs; then the quest; then every quest it leads to, each after the
+-- one before it. Second, how many come before the quest.
 Chain = function(id)
-    local slot = S.slot
+    local slot, rows = S.slot, S.rows
     if not slot[id] then return nil end
-    local back, seen = {}, { [id] = true }
-    local at = S.before[id]
-    while at and slot[at] and not seen[at] do
-        seen[at] = true
-        back[#back + 1] = at
-        at = S.before[at]
+    local out, seen = {}, { [id] = true }
+    local function Before(q)
+        Each(S.pre[q], function(p)
+            if slot[p] and not seen[p] then
+                seen[p] = true
+                Before(p)
+                out[#out + 1] = rows[slot[p]]
+            end
+        end)
     end
-    local out = {}
-    for i = #back, 1, -1 do out[#out + 1] = S.rows[slot[back[i]]] end
-    out[#out + 1] = S.rows[slot[id]]
-    at = S.after[id]
-    while at and slot[at] and not seen[at] do
-        seen[at] = true
-        out[#out + 1] = S.rows[slot[at]]
-        at = S.after[at]
+    Before(id)
+    local before = #out
+    out[#out + 1] = rows[slot[id]]
+    local function After(q)
+        Each(S.leads[q], function(n)
+            if slot[n] and not seen[n] then
+                seen[n] = true
+                out[#out + 1] = rows[slot[n]]
+                After(n)
+            end
+        end)
     end
-    return #out > 1 and out or nil
+    After(id)
+    if #out < 2 then return nil end
+    return out, before
 end
 
 local function ReadQuest(id)
@@ -1041,7 +1081,7 @@ local function ReadQuest(id)
     local group = Q.db.QueryQuestSingle(id, "preQuestGroup")
     for j = 1, type(group) == "table" and #group or 0 do Linked(math.abs(group[j]), id) end
     local nextId = Q.db.QueryQuestSingle(id, "nextQuestInChain")
-    if nextId and nextId ~= 0 then Linked(id, nextId, true) end
+    if nextId and nextId ~= 0 then Linked(id, nextId) end
     S.need[n] = Q.db.QueryQuestSingle(id, "requiredLevel") or false
     S.level[n] = Q.db.QueryQuestSingle(id, "questLevel") or false
     S.where[n] = Where(id, zone) or false

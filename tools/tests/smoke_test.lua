@@ -151,6 +151,12 @@ local quests = {
     -- Another race's and another class's (the character is race 1, class 1).
     [500] = { name = "Horde Business", requiredRaces = 2 },
     [501] = { name = "Call of Water", requiredClasses = 64 },
+    -- A quest that needs two others first, and leads two ways.
+    [900] = { name = "Gather the Scrolls" },
+    [901] = { name = "Find the Tome" },
+    [902] = { name = "The Binding", preQuestGroup = { 900, 901 } },
+    [903] = { name = "The First Way", preQuestSingle = { 902 } },
+    [904] = { name = "The Second Way", preQuestSingle = { 902 } },
 }
 local corrections = { hiddenQuests = { [80324] = true, [80325] = true, [400] = "HIDE_ON_MAP", [401] = true } }
 local questEvent = { IsEventQuest = function(id) return id == 401 end }
@@ -362,6 +368,24 @@ if mode == "data" then
     for i, r in ipairs(page[3] or {}) do ids[i] = r.questId end
     Check(chainOk and page[2] == "Foror's Compendium chain" and table.concat(ids, ",") == "7507,7508,7509",
         "Ctrl lists the chain in order: " .. table.concat(ids, ","))
+    -- Every branch: both quests it needs first, then it, then both ways on.
+    registered.rowsPage = nil
+    held.ctrl = true
+    local branchOk = pcall(provider.select, byName["The Binding"] or {})
+    held.ctrl = nil
+    local at = {}
+    for i, r in ipairs((registered.rowsPage or {})[3] or {}) do if r.questId then at[r.questId] = i end end
+    Check(branchOk and at[900] and at[901] and at[902] and at[903] and at[904] and at[900] < at[902] and at[901] < at[902]
+        and at[903] > at[902] and at[904] > at[902], "Ctrl lists every branch, each side of the quest")
+    _G.EasyFind.API.MINOR = 18
+    registered.rowsPage = nil
+    held.ctrl = true
+    pcall(provider.select, byName["The Binding"] or {})
+    held.ctrl = nil
+    _G.EasyFind.API.MINOR = 1
+    local heads = {}
+    for _, r in ipairs((registered.rowsPage or {})[3] or {}) do if r.heading then heads[#heads + 1] = r.heading end end
+    Check(table.concat(heads, " / ") == "Needed first / This quest / Leads to", "under headings: " .. table.concat(heads, " / "))
     -- Shift lists the quest's item rewards, as a boss's loot (2026-11-25).
     Check(provider.hint(foror).shift == "Rewards", "Shift's word: its rewards")
     held.shift = true
