@@ -373,6 +373,7 @@ end
 
 -- A sentence, as a table's words put Shift last.
 local function Hint(row)
+    if row.zoneQuests then return L["HINT_CLICK"] .. ": " .. L["HINT_ZONE"] end
     local id = row.questId
     if not (ready and id) then return nil end
     -- A name's quests: the click lists them, the rest act on the current one.
@@ -422,7 +423,10 @@ end
 
 -- Shift links it in chat, Alt opens the log to it, Ctrl lists its chain in
 -- order (EasyFind 5.8, API MINOR 14); a plain click asks the GPS.
+local ShowZone
+
 local function Select(row)
+    if row.zoneQuests then return ready and ShowZone(row.zoneQuests) end
     local id = row.questId
     if not (ready and id) then return end
     if IsShiftKeyDown() then return LinkQuest(row) end
@@ -1134,7 +1138,7 @@ local function ReadQuest(id)
     keywords = keywords or {}
     local kind = Kind(id, keywords)
     if #keywords == 0 then keywords = nil end
-    S.rows[n] = { name = name, baseName = name, slot = n, questId = id, keywords = keywords,
+    S.rows[n] = { name = name, baseName = name, slot = n, questId = id, keywords = keywords, zone = zone,
                   mapID = MapOfArea(area) or EntityMap(FirstGiver(id)) }
     S.slot[id] = n
     local single = Q.db.QueryQuestSingle(id, "preQuestSingle")
@@ -1146,6 +1150,8 @@ local function ReadQuest(id)
     S.kind[n] = kind or false
     S.need[n] = Q.db.QueryQuestSingle(id, "requiredLevel") or false
     S.level[n] = Q.db.QueryQuestSingle(id, "questLevel") or false
+    -- EasyFind's level range ("@quest 30-35") reads it off the row.
+    S.rows[n].level = S.level[n] or nil
     S.where[n] = Where(id, zone) or false
 end
 
@@ -1249,7 +1255,7 @@ local function GroupRow(name, members)
         end
     end
     local sub = cur.searchCommandDesc or ""
-    return { name = name, baseName = name, questId = cur.questId, slot = cur.slot, mapID = cur.mapID,
+    return { name = name, baseName = name, questId = cur.questId, slot = cur.slot, mapID = cur.mapID, level = cur.level,
              keywords = #words > 0 and words or nil, icon = cur.icon, iconDimmed = cur.iconDimmed,
              inLog = cur.inLog, questGroup = members, questChain = chain or nil,
              searchCommandDesc = chain and sformat(L["GROUP_PART_FMT"], at, #members, sub)
@@ -1286,6 +1292,132 @@ local function Grouped(list)
     return out
 end
 
+-- Whether the list keeps a quest (Show, Near me).
+local function Kept(i, show)
+    if not Shows(show, S.key[i]) then return false end
+    if not S.here then return true end
+    if S.near[i] == nil then S.near[i] = OnMap(S.rows[i].questId, S.here) end
+    return S.near[i]
+end
+
+-- ==== a zone's quests by chain ===============================================
+
+-- A zone's quests in order: lowest level first.
+local function LevelLess(a, b)
+    local la, lb = S.level[a.slot] or 0, S.level[b.slot] or 0
+    if la ~= lb then return la < lb end
+    return a.questId < b.questId
+end
+
+-- The zone's quests one quest leads to or needs, through any listed quest
+-- between them, each after the ones it needs; marks them placed.
+local function ZoneChain(id, inZone, placed)
+    local seen, stack, found = { [id] = true }, { id }, {}
+    local function Visit(q)
+        if S.slot[q] and not seen[q] then
+            seen[q] = true
+            stack[#stack + 1] = q
+        end
+    end
+    while #stack > 0 do
+        local q = table.remove(stack)
+        if inZone[q] then found[#found + 1] = inZone[q] end
+        Each(S.pre[q], Visit)
+        Each(S.leads[q], Visit)
+    end
+    table.sort(found, LevelLess)
+    local out, done = {}, {}
+    local function Emit(row)
+        local q = row.questId
+        if done[q] then return end
+        done[q], placed[q] = true, true
+        Each(S.pre[q], function(p)
+            if inZone[p] and seen[p] then Emit(inZone[p]) end
+        end)
+        out[#out + 1] = row
+    end
+    for i = 1, #found do Emit(found[i]) end
+    return out
+end
+
+local function InLog(members)
+    for i = 1, #members do
+        if members[i].inLog then return true end
+    end
+    return false
+end
+
+local function AllDone(members)
+    for i = 1, #members do
+        if S.key[members[i].slot] ~= "STATE_DONE" then return false end
+    end
+    return true
+end
+
+-- The log's chains first, then by their first quest.
+local function ChainLess(a, b)
+    local la, lb = InLog(a), InLog(b)
+    if la ~= lb then return la end
+    return LevelLess(a[1], b[1])
+end
+
+-- The zone's shown quests as a page: each chain under a heading (folded
+-- once all done), then the quests of no chain.
+local function ZonePage(zone)
+    local show = DB().show or SHOW_DEFAULT
+    local inZone, list = {}, {}
+    for i = 1, #S.rows do
+        local row = S.rows[i]
+        if row.zone == zone and Kept(i, show) then
+            inZone[row.questId] = row
+            list[#list + 1] = row
+        end
+    end
+    table.sort(list, LevelLess)
+    local chains, singles, placed = {}, {}, {}
+    for i = 1, #list do
+        local row = list[i]
+        if not placed[row.questId] then
+            local members = ZoneChain(row.questId, inZone, placed)
+            if #members >= 2 then chains[#chains + 1] = members else singles[#singles + 1] = row end
+        end
+    end
+    -- Headings came with EasyFind 5.12 (API MINOR 18): the same order with none before it.
+    local headed = (API.MINOR or 0) >= 18
+    table.sort(chains, ChainLess)
+    -- No count: EasyFind adds one to a folded heading.
+    local page = {}
+    for c = 1, #chains do
+        local members = chains[c]
+        if headed then
+            page[#page + 1] = { heading = sformat(L["CHAIN_FMT"], members[1].baseName or members[1].name),
+                                folded = AllDone(members) or nil }
+        end
+        for i = 1, #members do page[#page + 1] = members[i] end
+    end
+    if headed and #singles > 0 and #chains > 0 then page[#page + 1] = { heading = L["ZONE_SINGLES"] } end
+    for i = 1, #singles do page[#page + 1] = singles[i] end
+    return page
+end
+
+ShowZone = function(zone)
+    API.ShowRows(KEY, sformat(L["ZONE_ROW_FMT"], zone), ZonePage(zone))
+end
+
+-- A zone's own row ("Elwynn Forest quests"), kept from one build to the next.
+local function ZoneRow(zone, count)
+    S.zoneRows = S.zoneRows or {}
+    local row = S.zoneRows[zone]
+    if not row then
+        -- A zone's list is no place: the map search leaves it out.
+        row = { name = sformat(L["ZONE_ROW_FMT"], zone), zoneQuests = zone, icon = ICON_AVAILABLE, noPin = true,
+                noPlace = true }
+        S.zoneRows[zone] = row
+    end
+    row.searchCommandDesc = sformat(L["ZONE_SUB_FMT"], count)
+    return row
+end
+
 local function Rows()
     if not ready then return {} end
     while not Warm(SLICE_MS) do Checkpoint() end
@@ -1296,22 +1428,28 @@ local function Rows()
     local here = db.nearMe and C_Map.GetBestMapForUnit("player") or nil
     if here ~= S.here then S.here, S.near = here, {} end
     -- The log's quests lead, by name: what an empty @quest lists.
-    local out, rest = {}, {}
+    local out, rest, zones = {}, {}, {}
     for k = 1, #S.order do
         if k % 256 == 0 then Checkpoint() end
         local i = S.order[k]
         local row = S.rows[i]
-        local keep = Shows(show, S.key[i])
-        if keep and here then
-            if S.near[i] == nil then S.near[i] = OnMap(row.questId, here) end
-            keep = S.near[i]
-        end
-        if keep then
+        if Kept(i, show) then
             if row.inLog then out[#out + 1] = row else rest[#rest + 1] = row end
+            if row.zone then zones[row.zone] = (zones[row.zone] or 0) + 1 end
         end
     end
     for k = 1, #rest do out[#out + 1] = rest[k] end
-    return Grouped(out)
+    local list = Grouped(out)
+    -- Each zone with a few quests: a row that opens them by chain (EasyFind 5.8, API MINOR 14).
+    if API.ShowRows then
+        local names = {}
+        for zone, count in pairs(zones) do
+            if count >= 2 then names[#names + 1] = zone end
+        end
+        table.sort(names)
+        for k = 1, #names do list[#list + 1] = ZoneRow(names[k], zones[names[k]]) end
+    end
+    return list
 end
 
 local function State(id)

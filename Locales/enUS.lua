@@ -107,3 +107,8 @@ L["NO_PLACE"] = "No known place for %s."
 L["ITEM_START"] = "%s starts from an item: %s."
 L["NOT_READY"] = "Questie's quest data is not available in this version, so quest search is off."
 L["NEEDS_EASYFIND"] = "Needs a newer EasyFind for quest search: update EasyFind."
+
+L["ZONE_ROW_FMT"] = "%s quests"
+L["ZONE_SUB_FMT"] = "%d quests, by chain"
+L["ZONE_SINGLES"] = "Other quests"
+L["HINT_ZONE"] = "Quests by chain"

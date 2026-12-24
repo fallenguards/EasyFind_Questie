@@ -140,7 +140,9 @@ local quests = {
     [200] = { name = "The Wrath of Rath'mael", zoneOrSort = -2999, startedBy = { { 5000 } }, finishedBy = { { 5001 } } },
     -- Filed under a part of a zone that has a name of its own (a dungeon's doorstep): the zone's map, the part's name.
     [300] = { name = "Blueleaf Tubers", zoneOrSort = 1717 },
-    [600] = { name = "Kolkar Leaders", zoneOrSort = 1717 },
+    -- The second is the lower level and still comes after the one it needs.
+    [600] = { name = "Kolkar Leaders", zoneOrSort = 1717, questLevel = 8 },
+    [610] = { name = "Kolkar Scouts", zoneOrSort = 1717, questLevel = 5, preQuestSingle = { 600 } },
     -- Done in Scarlet Monastery's Graveyard.
     [1051] = { name = "Vorrel's Revenge", zoneOrSort = 796 },
     -- On Questie's hidden list: two of another season, one kept off its map only, one an event's.
@@ -163,6 +165,15 @@ local quests = {
     [908] = { name = "Gulch Duty", questLevel = 39, preQuestSingle = { 906 } },
     -- A daily.
     [905] = { name = "Daily Bread", questLevel = 10 },
+    -- A cave's three, two given on the player's map and one in a town with no map.
+    [1700] = { name = "Deviate Hides", zoneOrSort = 2100, startedBy = { { 7000 } } },
+    [1701] = { name = "Deviate Eradication", zoneOrSort = 2100, startedBy = { { 7000 } } },
+    [1702] = { name = "Trouble at the Docks", zoneOrSort = 2100, startedBy = { { 7001 } } },
+    -- Two chains of two parts that cross two zones: each zone has a part of each.
+    [1920] = { name = "Scout Report", questLevel = 12, zoneOrSort = 2200 },
+    [1921] = { name = "Scout Report", questLevel = 14, zoneOrSort = 2300, preQuestSingle = { 1920 } },
+    [1930] = { name = "Ore Run", questLevel = 40, zoneOrSort = 2300 },
+    [1931] = { name = "Ore Run", questLevel = 41, zoneOrSort = 2200, preQuestSingle = { 1930 } },
 }
 local corrections = { hiddenQuests = { [80324] = true, [80325] = true, [400] = "HIDE_ON_MAP", [401] = true } }
 local questEvent = { IsEventQuest = function(id) return id == 401 end }
@@ -178,6 +189,8 @@ local npcs = {
     [6001] = { name = "Kolkar Drudge", spawns = { [85] = { { 40, 40 } } } },
     [6002] = { name = "Kolkar Outrunner", spawns = { [1717] = { { 50, 50 } } } },
     [6003] = { name = "Barrens Giraffe", spawns = { [1717] = { { 55, 52 } } } },
+    [7000] = { name = "Nalpak", zoneID = 1717 },
+    [7001] = { name = "Crane Operator Bigglefuzz", zoneID = 159 },
 }
 -- A log quest with a kill credit and an item still open, and one objective done.
 local objectiveData = {
@@ -189,7 +202,8 @@ local objectiveData = {
 }
 local liveObjectives = { [600] = { { finished = false }, { finished = true }, { finished = false } } }
 local itemDrops = { [700] = { 6003 } }
-local areaNames = { [1497] = "Ruins of Lordaeron", [159] = "Brill", [1717] = "Razorfen Kraul" }
+local areaNames = { [1497] = "Ruins of Lordaeron", [159] = "Brill", [1717] = "Razorfen Kraul", [2100] = "Wailing Caverns",
+                    [2200] = "Stonetalon Peak", [2300] = "Windshear Crag" }
 local questDB = {
     QuestPointers = {},
     QueryQuestSingle = function(id, field) return quests[id] and quests[id][field] end,
@@ -307,7 +321,68 @@ if mode == "data" then
     local rows
     ok, rows = pcall(provider.rows)
     local byId, rowOf = {}, {}
-    for _, r in ipairs(ok and rows or {}) do byId[r.questId], rowOf[r.questId] = r.name, r end
+    local zoneRow
+    for _, r in ipairs(ok and rows or {}) do
+        if r.questId then byId[r.questId], rowOf[r.questId] = r.name, r end
+        if r.zoneQuests == "The Barrens" then zoneRow = r end
+    end
+    -- A zone's row opens its quests by chain; a quest row says its level for EasyFind's level range.
+    Check((rowOf[905] or {}).level == 10, "a quest row carries its level")
+    Check(zoneRow ~= nil and zoneRow.name == zoneRow.zoneQuests .. " quests" and zoneRow.questId == nil
+        and zoneRow.searchCommandDesc == "3 quests, by chain", "a zone with a few quests has a row: "
+        .. tostring(zoneRow and zoneRow.name) .. ", " .. tostring(zoneRow and zoneRow.searchCommandDesc))
+    Check(zoneRow ~= nil and provider.hint(zoneRow) == "Click: Quests by chain", "its hint says what a click lists")
+    local minorWas = _G.EasyFind.API.MINOR
+    _G.EasyFind.API.MINOR = 18
+    registered.rowsPage = nil
+    local zoneOk = zoneRow ~= nil and pcall(provider.select, zoneRow)
+    local zonePage, shape = (registered.rowsPage or {})[3] or {}, {}
+    for i, r in ipairs(zonePage) do shape[i] = r.heading or tostring(r.questId) end
+    Check(zoneOk and (registered.rowsPage or {})[2] == (zoneRow or {}).name
+        and table.concat(shape, " | ") == "Kolkar Leaders chain | 600 | 610 | Other quests | 300",
+        "a click lists the zone's chains in order, then the rest: " .. table.concat(shape, " | "))
+    -- EasyFind counts a folded heading's rows after its text: a count of the heading's own would be said twice.
+    local counted
+    for _, r in ipairs(zonePage) do
+        if r.heading and r.heading:find("%(%d+%)%s*$") then counted = r.heading end
+    end
+    Check(counted == nil, "a heading carries no count of its own: " .. tostring(counted))
+    _G.EasyFind.API.MINOR = 5
+    registered.rowsPage = nil
+    if zoneRow then pcall(provider.select, zoneRow) end
+    local plain = {}
+    for i, r in ipairs((registered.rowsPage or {})[3] or {}) do plain[i] = r.heading or tostring(r.questId) end
+    Check(table.concat(plain, " | ") == "600 | 610 | 300",
+        "an EasyFind without headings gets the same order with none: " .. table.concat(plain, " | "))
+    -- A zone's quests run lowest level first, whatever part of another name's chain each is.
+    local cragRow
+    for _, r in ipairs(ok and rows or {}) do if r.zoneQuests == "Windshear Crag" then cragRow = r end end
+    registered.rowsPage = nil
+    if cragRow then pcall(provider.select, cragRow) end
+    local crag = {}
+    for i, r in ipairs((registered.rowsPage or {})[3] or {}) do crag[i] = tostring(r.name) end
+    Check(table.concat(crag, " | ") == "Scout Report (part 2) | Ore Run (part 1)",
+        "a zone's quests by level, not by another chain's part numbers: " .. table.concat(crag, " | "))
+    -- Near me on: a zone's row counts the quests the list keeps, and its page lists those.
+    local nearMe
+    for _, o in ipairs(provider.options or {}) do if o.label == "Near me" then nearMe = o end end
+    rawset(env.C_Map, "GetBestMapForUnit", function() return 1413 end)
+    if nearMe then nearMe.set(true) end
+    local caveRow
+    for _, r in ipairs(provider.rows()) do if r.zoneQuests == "Wailing Caverns" then caveRow = r end end
+    registered.rowsPage = nil
+    if caveRow then pcall(provider.select, caveRow) end
+    local cave = {}
+    for i, r in ipairs((registered.rowsPage or {})[3] or {}) do cave[i] = tostring(r.questId) end
+    table.sort(cave)
+    Check(caveRow ~= nil and caveRow.searchCommandDesc == "2 quests, by chain" and table.concat(cave, ",") == "1700,1701",
+        "Near me: a zone's page lists the quests its row counts: " .. tostring(caveRow and caveRow.searchCommandDesc)
+        .. " / " .. table.concat(cave, ","))
+    if nearMe then nearMe.set(false) end
+    rawset(env.C_Map, "GetBestMapForUnit", nil)
+    provider.rows()
+    _G.EasyFind.API.MINOR = minorWas
+    registered.rowsPage = nil
     local dungeonQuest = rowOf[200] or {}
     Check(dungeonQuest.keywords ~= nil and dungeonQuest.keywords[1] == "Ruins of Lordaeron",
         "a dungeon's quest answers to the dungeon's name: " .. tostring(dungeonQuest.keywords and dungeonQuest.keywords[1]))
@@ -584,8 +659,8 @@ if mode == "data" then
         Check(lead.questId == 7508 and lead.inLog == true and lead.questGroup ~= nil, "the log's quest leads, its name's row")
         Check(lead.searchCommandDesc == "Part 1 of 2. In your log", "its line says so: " .. tostring(lead.searchCommandDesc))
         local was, now = {}, {}
-        for _, r in ipairs(ok and rows or {}) do was[r.questId] = r end
-        for _, r in ipairs(again) do now[r.questId] = r end
+        for _, r in ipairs(ok and rows or {}) do if r.questId then was[r.questId] = r end end
+        for _, r in ipairs(again) do if r.questId then now[r.questId] = r end end
         Check(now[7507] ~= nil and now[7507] == was[7507], "an unmoved quest keeps its row")
     end
 end
