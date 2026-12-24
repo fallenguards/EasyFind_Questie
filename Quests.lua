@@ -651,8 +651,9 @@ if API.On then
         SyncTargets()
     end)
     API.On("gps", "arrived", function() lead.arrived = true end)
-    API.On("gps", "routeCleared", function()
-        if not ready or lead.arrived then return end
+    -- Kept past the GPS's own clear at a journey's end; the player's own takes them.
+    API.On("gps", "routeCleared", function(by)
+        if not ready or (lead.arrived and by ~= "player") then return end
         lead.quest = nil
         SyncTargets()
     end)
