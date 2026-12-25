@@ -13,6 +13,7 @@
 ## DefaultState: enabled
 
 Locales/enUS.lua
+Guard.lua
 Wings.lua
 Quests.lua
 TrackerMenu.lua

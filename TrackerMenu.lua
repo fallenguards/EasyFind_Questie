@@ -6,7 +6,7 @@
 -- installed. Nothing of Questie's is edited.
 local _, ns = ...
 local API = EasyFind and EasyFind.API
-if not (API and ns.Directions) then return end
+if not (API and ns.Directions) or ns.tooOld then return end
 local L = ns.L
 
 local tinsert = table.insert

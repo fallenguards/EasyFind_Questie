@@ -3,14 +3,9 @@
 -- Quest data is read from Questie at runtime, never copied.
 local _, ns = ...
 local API = EasyFind and EasyFind.API
-if not (API and API.VERSION == 1) then return end
+if not (API and API.VERSION == 1) or ns.tooOld then return end
 
 local L = ns.L
--- The Show choice, gray marks and the rows' GPS button came in API MINOR 1.
-if (API.MINOR or 0) < 1 then
-    print("|cff66ccff" .. L["EXT_NAME"] .. ":|r " .. L["NEEDS_EASYFIND"])
-    return
-end
 -- Loaded beside Questie (OptionalDeps), nothing without it.
 local IsAddOnLoaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
 if not (IsAddOnLoaded and IsAddOnLoaded("Questie")) then return end

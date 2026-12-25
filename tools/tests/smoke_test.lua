@@ -1,15 +1,19 @@
 -- Loads an addon's toc files against a stubbed game and a recording EasyFind.API, then checks what it
--- registered. Usage: lua smoke_test.lua <addon dir> <toc> <addon name> [noapi|oldapi|questie|data|old|noquestie]
--- noapi: no EasyFind; oldapi: EasyFind before API MINOR 1; questie: Questie says it is ready without its
--- quest data; data: Questie ready with a stand-in quest database; old: settings saved before the Show
--- choice.
+-- registered. Usage: lua smoke_test.lua <addon dir> <toc> <addon name> [noapi|tooold|questie|data|old|noquestie|core]
+-- noapi: no EasyFind; tooold: an EasyFind older than Guard.lua's (one chat line, nothing else); questie:
+-- Questie says it is ready without its quest data; data: Questie ready with a stand-in quest database;
+-- old: settings saved before the Show choice; core: the API file of the EasyFind checked out beside this
+-- repo (or at EASYFIND_ROOT) in place of the recording one, Questie ready with the stand-in database.
 -- luacheck: std lua54
 -- luacheck: ignore 111 112 113 121 122 212
 local dir, tocName, addon, mode = arg[1], arg[2], arg[3], arg[4] or "normal"
+local data = mode == "data" or mode == "core"
 
 local Stub
 local stubMeta = {}
 stubMeta.__index = function(t, k)
+    -- EasyFind's own tables hold nothing under the extension's key before it registers.
+    if mode == "core" and k == "questie" then return nil end
     if k == "GetName" then return function() return nil end end
     if k == "GetWidth" or k == "GetHeight" or k == "GetScale" or k == "GetStringWidth" then
         return function() return 1 end
@@ -44,6 +48,9 @@ local function NewFrame(_, name)
 end
 
 local toc = assert(io.open(dir .. "/" .. tocName)):read("a")
+local title = toc:match("## Title:%s*([^\r\n]+)")
+-- The oldest EasyFind, from the line CI reads.
+local minEasyFind = assert(io.open(dir .. "/Guard.lua")):read("a"):match('\nlocal MIN_EASYFIND = "([%d.]+)"')
 -- Saved variables start empty, as on a first login.
 local saved = {}
 for list in toc:gmatch("## SavedVariables[%w]*:%s*([^\r\n]+)") do
@@ -81,8 +88,31 @@ end
 _G.C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end, NewTicker = function() return Stub() end,
                NewTimer = function() return Stub() end }
 _G.debugprofilestop = function() return os.clock() * 1000 end
+local function Say(s) io.stdout:write(s, "\n") end
+-- EasyFind's version as the guard reads it: the oldest it takes, an older one, the checkout's own.
+local efRoot = os.getenv("EASYFIND_ROOT") or (dir .. "/../EasyFind")
+local efVersion = mode == "tooold" and "3.4.4" or minEasyFind
+if mode == "core" then
+    local f = io.open(efRoot .. "/EasyFind.toc")
+    if not f then
+        Say("FAIL no EasyFind at " .. efRoot .. ": check it out beside this repo or set EASYFIND_ROOT")
+        os.exit(1)
+    end
+    efVersion = f:read("a"):match("## Version:%s*([%d.]+)")
+    f:close()
+end
 -- Loaded beside Questie (OptionalDeps): the files return at once without it.
-_G.C_AddOns = { IsAddOnLoaded = function(name) return name == "Questie" and mode ~= "noquestie" end }
+_G.C_AddOns = {
+    IsAddOnLoaded = function(name) return name == "Questie" and mode ~= "noquestie" end,
+    GetAddOnMetadata = function(name, field)
+        if name == "EasyFind" and field == "Version" then return efVersion end
+        if name == addon and field == "Title" then return title end
+    end,
+}
+-- The files load before the login.
+_G.IsLoggedIn = function() return false end
+local errors = {}
+_G.geterrorhandler = function() return function(e) errors[#errors + 1] = tostring(e) end end
 _G.strsplit = function(sep, s) local out = {} for p in s:gmatch("[^" .. sep .. "]+") do out[#out + 1] = p end return table.unpack(out) end
 _G.unpack = table.unpack
 _G.tinsert, _G.tremove = table.insert, table.remove
@@ -99,12 +129,39 @@ _G.print = function(...)
     for i = 1, select("#", ...) do parts[i] = tostring(select(i, ...)) end
     printed[#printed + 1] = table.concat(parts, " ")
 end
-local function Say(s) io.stdout:write(s, "\n") end
 
 -- EasyFind.API as an extension sees it, every registration kept.
-local registered = { extensions = {}, providers = {}, refreshes = 0, calls = {}, heard = {}, actions = {} }
-if mode ~= "noapi" then
-    local API = { VERSION = 1, MINOR = mode == "oldapi" and 0 or 1 }
+local registered = { extensions = {}, providers = {}, refreshes = 0, calls = {}, heard = {}, actions = {}, real = {} }
+if mode == "core" then
+    -- EasyFind's own API file on a stub of its namespace: each call counted, its first answer kept.
+    local core, utils = Stub(), Stub()
+    rawset(utils, "slower", string.lower)
+    rawset(utils, "sfind", string.find)
+    rawset(utils, "SafeAfter", function(_, fn) timers[#timers + 1] = fn end)
+    rawset(utils, "Unsliced", function(fn, ...) return fn(...) end)
+    rawset(core, "Utils", utils)
+    rawset(core, "RegisterExtensionPage", function(page) registered.page = page end)
+    _G.EasyFind = {}
+    assert(loadfile(efRoot .. "/Core/API.lua", "t", env))("EasyFind", core)
+    local keep = {
+        RegisterExtension = function(def) registered.extensions[def.id] = def end,
+        RegisterSearchProvider = function(def) registered.providers[def.key] = def end,
+    }
+    local API = _G.EasyFind.API
+    for name, fn in pairs(API) do
+        if type(fn) == "function" then
+            local seen = { calls = 0 }
+            registered.real[name] = seen
+            API[name] = function(...)
+                local got = table.pack(fn(...))
+                seen.calls, seen.took = seen.calls + 1, got[1]
+                if got[1] == true and keep[name] then keep[name](...) end
+                return table.unpack(got, 1, got.n)
+            end
+        end
+    end
+elseif mode ~= "noapi" then
+    local API = { VERSION = 1, MINOR = 1 }
     function API.RegisterExtension(def) registered.extensions[def.id] = def return true end
     function API.RegisterSearchProvider(def) registered.providers[def.key] = def return true end
     function API.RefreshSearchProvider() registered.refreshes = registered.refreshes + 1 end
@@ -221,30 +278,32 @@ local trackerShows = 0
 local trackerModule = { Show = function() trackerShows = trackerShows + 1 end }
 -- Questie's map icon tooltip, which shows itself on the icon's hover.
 local mapIconTooltip = { ShowOnTooltip = function() end }
-if mode == "questie" or mode == "data" then
+if mode == "questie" or data then
     _G.Questie = { API = { RegisterOnReady = function(fn) onReady = fn end, RegisterForQuestUpdates = function(fn) questUpdate = fn end } }
     _G.QuestieLoader = { ImportModule = function(_, name)
         if name == "TrackerMenu" then return trackerMenu end
         if name == "MapIconTooltip" then return mapIconTooltip end
-        if mode == "data" and name == "QuestieDB" then return questDB end
-        if mode == "data" and name == "ZoneDB" then return zoneDB end
-        if mode == "data" and name == "QuestieTracker" then return trackerModule end
-        if mode == "data" and name == "TrackerUtils" then return {} end
-        if mode == "data" and name == "QuestieCorrections" then return corrections end
-        if mode == "data" and name == "QuestieEvent" then return questEvent end
-        if mode == "data" and name == "QuestiePlayer" then return questPlayer end
-        if mode == "data" and name == "QuestieQuestBlacklist" then return { HIDE_ON_MAP = "HIDE_ON_MAP" } end
+        if data and name == "QuestieDB" then return questDB end
+        if data and name == "ZoneDB" then return zoneDB end
+        if data and name == "QuestieTracker" then return trackerModule end
+        if data and name == "TrackerUtils" then return {} end
+        if data and name == "QuestieCorrections" then return corrections end
+        if data and name == "QuestieEvent" then return questEvent end
+        if data and name == "QuestiePlayer" then return questPlayer end
+        if data and name == "QuestieQuestBlacklist" then return { HIDE_ON_MAP = "HIDE_ON_MAP" } end
     end }
-    if mode == "data" then _G.Questie_BaseFrame = { Hide = function() end } end
+    if data then _G.Questie_BaseFrame = { Hide = function() end } end
     _G.CANCEL = "Cancel"
 end
 if mode == "old" then _G.EasyFindQuestieDB = { inLog = true } end
 
 local ns = {}
 local count = 0
+local sources = {}
 for line in toc:gmatch("[^\r\n]+") do
     if line:match("%.lua$") and not line:match("^#") then
         local path = dir .. "/" .. line:gsub("\\", "/")
+        sources[#sources + 1] = assert(io.open(path)):read("a")
         local chunk, err = loadfile(path, "t", env)
         if not chunk then Say("LOAD " .. err) os.exit(1) end
         local ok, runErr = pcall(chunk, addon, ns)
@@ -261,12 +320,32 @@ local function Check(ok, what)
 end
 
 local ext, provider = registered.extensions.questie, registered.providers.questie
-if mode == "noapi" or mode == "oldapi" or mode == "noquestie" then
-    Check(ext == nil and provider == nil, "nothing registered without EasyFind API 1.1 or Questie")
-    if mode == "oldapi" then
-        Check(printed[1] ~= nil and printed[1]:find("newer EasyFind", 1, true) ~= nil, "says EasyFind needs an update")
+if mode == "tooold" then
+    Check(next(registered.extensions) == nil and next(registered.providers) == nil and next(registered.actions) == nil
+        and next(registered.heard) == nil, "nothing registers with an EasyFind too old")
+    -- The locale's strings and the generated wings load before any code.
+    local set = {}
+    for k in pairs(ns) do
+        if k ~= "tooOld" and k ~= "L" and k ~= "QUEST_WINGS" then set[#set + 1] = tostring(k) end
     end
+    Check(ns.tooOld == true and #set == 0, "every code file stops at its first lines" .. (#set > 0 and (": " .. table.concat(set, ", ")) or ""))
+    Check(#printed == 0, "no chat line while the game loads")
+    for i = 1, #frames do
+        local f = frames[i]
+        if f.scripts.OnEvent and f.events.PLAYER_LOGIN then f.scripts.OnEvent(f, "PLAYER_LOGIN") end
+    end
+    Check(#printed == 1 and printed[1]:find(title, 1, true) ~= nil
+        and printed[1]:find("Needs EasyFind " .. minEasyFind .. " or later", 1, true) ~= nil,
+        "one chat line at login naming the EasyFind it needs: " .. tostring(printed[1]))
     os.exit(failed and 1 or 0)
+end
+if mode == "noapi" or mode == "noquestie" then
+    Check(ext == nil and provider == nil, "nothing registered without EasyFind's API or Questie")
+    os.exit(failed and 1 or 0)
+end
+if mode == "core" then
+    Check(ns.tooOld == nil, "EasyFind " .. tostring(efVersion) .. " is not older than Guard.lua's " .. tostring(minEasyFind))
+    if failed then os.exit(1) end
 end
 
 Check(ext ~= nil and type(ext.name) == "string" and ext.icon ~= nil, "the extension, with its name and icon")
@@ -303,6 +382,67 @@ if mode == "questie" then
     Check(#menu == 3 and menu[2].text == "EasyFind Directions" and menu[3].text == "Cancel",
         "EasyFind Directions in Questie's tracker menu, before Cancel")
     Check(menu[2].func ~= nil and pcall(menu[2].func), "its entry runs")
+end
+-- The EasyFind checked out: its API file takes the extension and has every call the code makes without
+-- asking for it first.
+if mode == "core" then
+    local API, real = _G.EasyFind.API, registered.real
+    local function Calls(name) return real[name] and real[name].calls or 0 end
+    Check((API.MINOR or 0) >= 1, "it has the Show choice and the gray marks (API MINOR 1): MINOR " .. tostring(API.MINOR))
+    -- A name read without a call is asked for first; one called under another's check came with it.
+    local with = { ShowQuestRewards = "CanShowQuestRewards" }
+    local called, asked = {}, {}
+    for _, src in ipairs(sources) do
+        for name, after in (src:gsub("%-%-[^\n]*", "")):gmatch("[^%w_%.]API%.([%a_][%w_]*)%s*(.?)") do
+            if after == "(" then called[name] = true else asked[name] = true end
+        end
+    end
+    local plain, missing = {}, {}
+    for name in pairs(called) do
+        if not (asked[name] or asked[with[name]]) then
+            plain[#plain + 1] = name
+            if type(API[name]) ~= "function" then missing[#missing + 1] = name end
+        end
+    end
+    table.sort(plain)
+    table.sort(missing)
+    Check(#plain > 0 and #missing == 0, "every call made without asking is in it (" .. table.concat(plain, ", ") .. ")"
+        .. (#missing > 0 and (", missing: " .. table.concat(missing, ", ")) or ""))
+    for name, other in pairs(with) do
+        Check((API[name] == nil) == (API[other] == nil), name .. " is there where " .. other .. " is")
+    end
+    Check(real.RegisterExtension.took == true and real.RegisterSearchProvider.took == true,
+        "its RegisterExtension and RegisterSearchProvider take the extension as written")
+    -- Its settings page, built by EasyFind's own kit.
+    local drawn = 0
+    local sheet = Stub()
+    rawset(sheet, "CreateFontString", function() drawn = drawn + 1 return Stub() end)
+    local page = registered.page
+    local built = page ~= nil and page.id == "questie" and pcall(page.build, sheet, Stub())
+    Check(built and drawn > 0 and #errors == 0, "the settings page builds with its settings kit")
+    rawset(env.C_QuestLog, "IsQuestFlaggedCompleted", function() return false end)
+    rawset(env.C_QuestLog, "IsOnQuest", function() return false end)
+    rawset(env.C_QuestLog, "IsComplete", function() return false end)
+    rawset(env.C_Map, "GetAreaInfo", function(id) return areaNames[id] end)
+    rawset(env.C_Map, "GetMapInfo", function(m) return m == 1413 and { name = "The Barrens" } or nil end)
+    local ok = onReady and pcall(onReady)
+    RunTimers()
+    Check(ok and Calls("RefreshSearchProvider") > 0, "Questie ready: its RefreshSearchProvider hears the rows are in")
+    local byName = {}
+    for _, r in ipairs(provider.rows()) do byName[r.name] = r end
+    local giver, twins = byName["The Wrath of Rath'mael"], byName["Twin Errand"]
+    local place = giver and provider.place(giver)
+    Check(type(place) == "table" and place.mapID == 1420 and Calls("CallAction") > 0,
+        "a row's place, with no GPS to ask through its CallAction")
+    local asks = Calls("HasAction")
+    Check(giver ~= nil and pcall(provider.select, giver) and Calls("HasAction") > asks, "a click asks its HasAction for the GPS")
+    local opener = API.ShowRows and "ShowRows" or "ShowScope"
+    local opened = Calls(opener)
+    Check(twins ~= nil and pcall(provider.select, twins) and Calls(opener) == opened + 1 and real[opener].took == true,
+        "a click on a name's row opens its quests through its " .. opener)
+    RunTimers()
+    for _, e in ipairs(errors) do Check(false, "error: " .. e) end
+    os.exit(failed and 1 or 0)
 end
 -- A row's line names a level once: "Needs level 60", never "Needs level 60: Level 60".
 if mode == "data" then
