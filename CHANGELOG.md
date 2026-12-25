@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.8.0] - 2026-12-25
+
+- A zone with two or more quests has a row of its own, such as "Elwynn Forest quests" when you type "elwynn quests". Click it for the zone's quests by chain, each chain under a heading with every quest after the ones it needs, your log's chains first and the rest under Other quests (EasyFind 5.12.0 or later).
+- Add a level range to a quest search, such as "elwynn quests 5-10", to find the quests of those levels (EasyFind 5.17.0 or later).
+- Clearing a route yourself also takes away a quest's Target buttons under the GPS arrow once you have arrived or after a reload. Before, they stayed until the objectives were done or another route started. They still stay for the fight when the route ends on its own at the objective (EasyFind: GPS Navigation Extension 1.19.2 or later).
+
 ## [1.7.0] - 2026-12-23
 
 - Ctrl on a quest shows its whole chain under Needed first, This quest and Leads to, with every quest a branch needs and every quest it leads to (EasyFind 5.12.0 or later).
