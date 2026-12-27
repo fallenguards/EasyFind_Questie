@@ -518,7 +518,14 @@ if mode == "data" then
     Check(caveRow ~= nil and caveRow.searchCommandDesc == "2 quests, by chain" and table.concat(cave, ",") == "1700,1701",
         "Near me: a zone's page lists the quests its row counts: " .. tostring(caveRow and caveRow.searchCommandDesc)
         .. " / " .. table.concat(cave, ","))
-    if nearMe then nearMe.set(false) end
+    -- Reset to default on its page puts Near me and the Show pick back.
+    local reset = registered.extensions.questie and registered.extensions.questie.resetSettings
+    local showPick
+    for _, o in ipairs(provider.options or {}) do if o.choice then showPick = o end end
+    if showPick then showPick.set("all") end
+    if reset then reset() end
+    Check(reset ~= nil and nearMe ~= nil and nearMe.get() == false and showPick ~= nil and showPick.get() == "notDone",
+        "Reset to default: Near me off, Show back to its default")
     rawset(env.C_Map, "GetBestMapForUnit", nil)
     provider.rows()
     _G.EasyFind.API.MINOR = minorWas

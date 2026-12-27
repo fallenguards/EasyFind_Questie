@@ -1618,6 +1618,10 @@ API.RegisterExtension({
         local near = kit.Checkbox(page, L["OPT_NEAR_ME"], GetNearMe, SetNearMe, L["OPT_NEAR_ME_TIP"])
         near:SetPoint("TOPLEFT", show, "BOTTOMLEFT", 0, -4)
     end,
+    resetSettings = function()
+        SetShow(SHOW_DEFAULT)
+        SetNearMe(false)
+    end,
 })
 
 API.RegisterSearchProvider({
