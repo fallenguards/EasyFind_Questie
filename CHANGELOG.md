@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.8.1] - 2026-12-28
+
+- "Reset to default" on the settings page now puts the page's settings back. The button was greyed out before.
+
 ## [1.8.0] - 2026-12-25
 
 - A zone with two or more quests has a row of its own, such as "Elwynn Forest quests" when you type "elwynn quests". Click it for the zone's quests by chain, each chain under a heading with every quest after the ones it needs, your log's chains first and the rest under Other quests (EasyFind 5.12.0 or later).
