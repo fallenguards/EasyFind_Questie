@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.9.0] - 2026-12-29
+
+- A "Save as checklist" button above a list of quests, like a zone's quest page or an @quest list, when two or more of its quests are left to do. A click saves them as a checklist in EasyFind: Notes Extension, where each quest ticks itself once you have done it. A zone's quests go to that zone's checklist, any other list to one called Quests to do.
+- The button needs EasyFind 5.17.0 or later and EasyFind: Notes Extension. With a Notes older than 1.4.0 the lines are names to tick by hand.
+
 ## [1.8.1] - 2026-12-28
 
 - "Reset to default" on the settings page now puts the page's settings back. The button was greyed out before.
