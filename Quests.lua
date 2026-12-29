@@ -1730,5 +1730,82 @@ else
     ns.settled = true
 end
 
+-- ==== a quest list saved as a checklist ======================================
+
+local TIP_NAMES = 10   -- names the button's hover shows
+
+local function QuestLeft(row)
+    return row.questId ~= nil and not C_QuestLog.IsQuestFlaggedCompleted(row.questId)
+end
+
+local function LeftCount(rows)
+    local n = 0
+    for i = 1, #rows do
+        if QuestLeft(rows[i]) then n = n + 1 end
+    end
+    return n
+end
+
+-- The quests left as lines Notes ticks by quest, and their one zone if any.
+local function ChecklistEntries(rows)
+    local out, zone = {}, nil
+    for i = 1, #rows do
+        local row = rows[i]
+        if QuestLeft(row) then
+            out[#out + 1] = { ref = "quest:" .. row.questId, line = { link = "quest", quest = row.questId,
+                text = row.baseName or row.name, level = type(row.level) == "number" and row.level > 0 and row.level or nil } }
+            if #out == 1 then zone = row.zone elseif zone ~= row.zone then zone = false end
+        end
+    end
+    return out, zone or nil
+end
+
+local function NotesOn()
+    local State = C_AddOns and C_AddOns.GetAddOnEnableState
+    if not State then return false end
+    local ok, state = pcall(State, "EasyFind_Notes", UnitGUID("player"))
+    return ok and (tonumber(state) or 0) > 0
+end
+
+-- One note a zone, one for any other list.
+local function SaveChecklist(rows)
+    local entries, zone = ChecklistEntries(rows)
+    if #entries == 0 then return end
+    local noteID = API.LinkedChecklist(KEY, zone and ("zone:" .. zone) or "list",
+        zone and sformat(L["ZONE_ROW_FMT"], zone) or L["NOTE_TITLE"], true)
+    if not noteID then return print("|cff66ccff" .. L["EXT_NAME"] .. ":|r " .. L["NEED_NOTES"]) end
+    -- A Notes that ticks only items takes the names, to tick by hand.
+    if not (API.HasAction and API.HasAction("notes", "checklistKinds")) then
+        for i = 1, #entries do entries[i].line = { text = entries[i].line.text } end
+    end
+    API.SyncChecklist(noteID, entries)
+    API.OpenNote(noteID)
+end
+
+local function ChecklistLabel(rows, scoped)
+    -- A plain search is no list to save.
+    if not scoped then return nil end
+    local n = LeftCount(rows)
+    return n >= 2 and sformat(L["LIST_CHECKLIST_FMT"], n) or nil
+end
+
+local function ChecklistTip(rows, scoped)
+    if not scoped or LeftCount(rows) < 2 then return nil end
+    local taken = {}
+    for i = 1, #rows do
+        local row = rows[i]
+        if QuestLeft(row) then
+            taken[#taken + 1] = #taken < TIP_NAMES and { name = row.baseName or row.name } or row
+        end
+    end
+    return { text = NotesOn() and L["LIST_CHECKLIST_TIP"] or L["NEED_NOTES"], rows = taken }
+end
+ns.Checklist = { Entries = ChecklistEntries, Label = ChecklistLabel, Tip = ChecklistTip, Save = SaveChecklist }
+
+if (API.MINOR or 0) >= 22 and API.RegisterListAction and API.LinkChecklists then
+    API.LinkChecklists(KEY, { category = { key = "Questie", label = L["EXT_NAME"] } })
+    API.RegisterListAction({ key = KEY, extension = KEY, label = ChecklistLabel, onClick = SaveChecklist, tooltip = ChecklistTip })
+end
+
 -- For the smoke test: the subtext against a stand-in quest database.
 ns.Q, ns.Subtext = Q, Subtext
