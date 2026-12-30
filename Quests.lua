@@ -1807,5 +1807,101 @@ if (API.MINOR or 0) >= 22 and API.RegisterListAction and API.LinkChecklists then
     API.RegisterListAction({ key = KEY, extension = KEY, label = ChecklistLabel, onClick = SaveChecklist, tooltip = ChecklistTip })
 end
 
+-- ==== every turn-in on one route =============================================
+
+local MAX_STOPS = 12
+
+local function CanTour() return API.HasAction and API.HasAction("gps", "navigateTrip") end
+
+local function ReadyRow(row)
+    return row.questId ~= nil and C_QuestLog.IsOnQuest(row.questId) and IsDone(row.questId)
+end
+
+-- Who takes each finished quest, once a spot: named for the taker, its
+-- step naming the quests.
+local function TurnInStops(rows)
+    local stops, at = {}, {}
+    for i = 1, #rows do
+        local row = rows[i]
+        if ReadyRow(row) then
+            local npcs, objects = Finishers(row.questId)
+            local spot = Nearest(ListSpots("object", objects, ListSpots("npc", npcs, {})))
+            local key = spot and spot.mapID .. ":" .. spot.x .. ":" .. spot.y
+            local name = row.baseName or row.name
+            if key and at[key] then
+                at[key].quests[#at[key].quests + 1] = name
+            elseif key then
+                spot.quests, spot.icon, spot.category = { name }, ICON_TURN_IN, KEY
+                at[key] = spot
+                stops[#stops + 1] = spot
+            end
+        end
+    end
+    for i = 1, #stops do
+        stops[i].step = sformat(L["STEP_TURN_IN_FMT"], tconcat(stops[i].quests, ", "))
+        stops[i].quests = nil
+    end
+    return stops
+end
+
+-- From where the player stands, always the nearest stop left; another
+-- continent's come last.
+local function WalkOrder(stops)
+    local ci, x, y = PlayerWorld()
+    local out = {}
+    while #stops > 0 and #out < MAX_STOPS do
+        local best, bestD, bci, bx, by = 1, mhuge, ci, x, y
+        for i = 1, #stops do
+            local sci, wp = C_Map.GetWorldPosFromMapPos(stops[i].mapID, CreateVector2D(stops[i].x, stops[i].y))
+            if wp and (sci == ci or not ci) then
+                local wx, wy = wp:GetXY()
+                local d = x and (wx - x) ^ 2 + (wy - y) ^ 2 or 0
+                if d < bestD then best, bestD, bci, bx, by = i, d, sci, wx, wy end
+            end
+        end
+        -- Nothing left on this continent: the next one starts it.
+        if bestD == mhuge then
+            local sci, wp = C_Map.GetWorldPosFromMapPos(stops[1].mapID, CreateVector2D(stops[1].x, stops[1].y))
+            bci, bx, by = sci, nil, nil
+            if wp then bx, by = wp:GetXY() end
+        end
+        ci, x, y = bci, bx, by
+        out[#out + 1] = table.remove(stops, best)
+    end
+    return out
+end
+
+local function ReadyCount(rows)
+    local n = 0
+    for i = 1, #rows do
+        if ReadyRow(rows[i]) then n = n + 1 end
+    end
+    return n
+end
+
+local function TourLabel(rows, scoped)
+    if not (scoped and ready and CanTour()) then return nil end
+    local n = ReadyCount(rows)
+    return n >= 2 and sformat(L["LIST_TURN_IN_FMT"], n) or nil
+end
+
+local function TourTip(rows)
+    local taken = {}
+    for i = 1, #rows do
+        if ReadyRow(rows[i]) then taken[#taken + 1] = { name = rows[i].baseName or rows[i].name } end
+    end
+    return { text = L["LIST_TURN_IN_TIP"], rows = taken }
+end
+
+local function Tour(rows)
+    local stops = WalkOrder(TurnInStops(rows))
+    if #stops > 0 then API.CallAction("gps", "navigateTrip", stops, { popout = true }) end
+end
+ns.Tour = { Label = TourLabel, Go = Tour, Tip = TourTip }
+
+if (API.MINOR or 0) >= 22 and API.RegisterListAction then
+    API.RegisterListAction({ key = KEY .. "TurnIn", extension = KEY, label = TourLabel, onClick = Tour, tooltip = TourTip })
+end
+
 -- For the smoke test: the subtext against a stand-in quest database.
 ns.Q, ns.Subtext = Q, Subtext

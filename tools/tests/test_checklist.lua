@@ -18,7 +18,7 @@ end
 
 local src = Read("Quests.lua")
 local from = assert(src:find("-- ==== a quest list saved as a checklist", 1, true))
-local to = assert(src:find("-- For the smoke test: the subtext", from, true))
+local to = assert(src:find("-- ==== every turn-in on one route", from, true))
 local L = {}
 for key, text in Read("Locales/enUS.lua"):gmatch('L%["([%w_]+)"%]%s*=%s*"([^"\n]*)"') do L[key] = text end
 
