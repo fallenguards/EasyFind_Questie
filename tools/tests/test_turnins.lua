@@ -68,7 +68,7 @@ local ROWS = {
 
 local s = Load(25, true)
 Check(s.action.label(ROWS, false) == nil, "a plain search gets no button")
-Check(s.action.label(ROWS, true) == "Route to the turn-ins (5 quests)", "the finished quests: " .. tostring(s.action.label(ROWS, true)))
+Check(s.action.label(ROWS, true) == "Route to the turn-ins (5)", "the finished quests: " .. tostring(s.action.label(ROWS, true)))
 Check(s.action.label({ ROWS[2], ROWS[6] }, true) == nil, "one turn-in is the row's own click")
 local tip = s.action.tooltip(ROWS, true)
 Check(#tip.rows == 5 and tip.rows[2].name == "Sarkoth", "the hover names the quests")

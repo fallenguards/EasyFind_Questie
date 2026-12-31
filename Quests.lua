@@ -1786,7 +1786,8 @@ local function ChecklistLabel(rows, scoped)
     -- A plain search is no list to save.
     if not scoped then return nil end
     local n = LeftCount(rows)
-    return n >= 2 and sformat(L["LIST_CHECKLIST_FMT"], n) or nil
+    if n < 2 then return nil end
+    return sformat(L["LIST_CHECKLIST_FMT"], n), n
 end
 
 local function ChecklistTip(rows, scoped)
@@ -1804,7 +1805,7 @@ ns.Checklist = { Entries = ChecklistEntries, Label = ChecklistLabel, Tip = Check
 
 if (API.MINOR or 0) >= 22 and API.RegisterListAction and API.LinkChecklists then
     API.LinkChecklists(KEY, { category = { key = "Questie", label = L["EXT_NAME"] } })
-    API.RegisterListAction({ key = KEY, extension = KEY, label = ChecklistLabel, onClick = SaveChecklist, tooltip = ChecklistTip })
+    API.RegisterListAction({ key = KEY, extension = KEY, kind = "checklist", label = ChecklistLabel, onClick = SaveChecklist, tooltip = ChecklistTip })
 end
 
 -- ==== every turn-in on one route =============================================
@@ -1882,7 +1883,8 @@ end
 local function TourLabel(rows, scoped)
     if not (scoped and ready and CanTour()) then return nil end
     local n = ReadyCount(rows)
-    return n >= 2 and sformat(L["LIST_TURN_IN_FMT"], n) or nil
+    if n < 2 then return nil end
+    return sformat(L["LIST_TURN_IN_FMT"], n), n
 end
 
 local function TourTip(rows)
@@ -1900,7 +1902,7 @@ end
 ns.Tour = { Label = TourLabel, Go = Tour, Tip = TourTip }
 
 if (API.MINOR or 0) >= 22 and API.RegisterListAction then
-    API.RegisterListAction({ key = KEY .. "TurnIn", extension = KEY, label = TourLabel, onClick = Tour, tooltip = TourTip })
+    API.RegisterListAction({ key = KEY .. "TurnIn", extension = KEY, kind = "route", label = TourLabel, onClick = Tour, tooltip = TourTip })
 end
 
 -- For the smoke test: the subtext against a stand-in quest database.
