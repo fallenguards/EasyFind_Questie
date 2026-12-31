@@ -24,3 +24,4 @@ Classic Era, TBC Anniversary, Mists of Pandaria Classic and WoW Forever.
 - Hover a quest: its tooltip shows its objectives and your progress.
 - Type `@quest` to list only quests, with your quest log first.
 - Filter by available, in your log, not turned in, turned in or all, and limit the list to your current zone.
+- When two or more quests of a list are ready to turn in, "Route to the turn-ins" starts one route past the people who take them (EasyFind 5.17 or later, with EasyFind: GPS Navigation Extension).

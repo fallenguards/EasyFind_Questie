@@ -2,7 +2,8 @@
 ## Title: EasyFind [Questie]
 ## Notes: Questie's quests in EasyFind's search bar: find one by name; with the GPS extension, get directions. Requires Questie.
 ## Author: justawower
-## Version: 1.9.0
+## Version: 1.10.0
+## X-EasyFind-News: 1.10.0 Click "Route to the turn-ins" under a list of quests, like @quest, for one route past everyone who takes your finished quests
 ## X-Curse-Project-ID: 1772143
 ## IconTexture: Interface\AddOns\EasyFind\textures\SpyglassMinimap
 ## Group: EasyFind

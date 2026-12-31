@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.10.0] - 2026-12-31
+
+- A "Route to the turn-ins" button on a list of quests, like `@quest`, when two or more of them are ready to turn in. A click starts one route past the people who take them, up to 12 stops, the nearest first. It needs EasyFind 5.17.0 or later and EasyFind: GPS Navigation Extension.
+- A list that EasyFind: ALL THE THINGS Extension could save too now has one "Save as checklist" button instead of two. It needs EasyFind 5.20.0 and EasyFind: ALL THE THINGS Extension 1.3.0.
+
 ## [1.9.0] - 2026-12-29
 
 - A "Save as checklist" button above a list of quests, like a zone's quest page or an @quest list, when two or more of its quests are left to do. A click saves them as a checklist in EasyFind: Notes Extension, where each quest ticks itself once you have done it. A zone's quests go to that zone's checklist, any other list to one called Quests to do.
