@@ -1760,6 +1760,9 @@ local function ChecklistEntries(rows)
     return out, zone or nil
 end
 
+-- Lacked, but EasyFind recommends it: its button opens that page (MINOR 27).
+local function Offered(addon) return API.ExtensionOffered and API.ExtensionOffered(addon) end
+
 local function NotesOn()
     local State = C_AddOns and C_AddOns.GetAddOnEnableState
     if not State then return false end
@@ -1799,7 +1802,7 @@ local function ChecklistTip(rows, scoped)
             taken[#taken + 1] = #taken < TIP_NAMES and { name = row.baseName or row.name } or row
         end
     end
-    return { text = NotesOn() and L["LIST_CHECKLIST_TIP"] or L["NEED_NOTES"], rows = taken }
+    return { text = (NotesOn() or Offered("EasyFind_Notes")) and L["LIST_CHECKLIST_TIP"] or L["NEED_NOTES"], rows = taken }
 end
 ns.Checklist = { Entries = ChecklistEntries, Label = ChecklistLabel, Tip = ChecklistTip, Save = SaveChecklist }
 
@@ -1812,7 +1815,9 @@ end
 
 local MAX_STOPS = 12
 
-local function CanTour() return API.HasAction and API.HasAction("gps", "navigateTrip") end
+local function CanTour()
+    return API.HasAction and API.HasAction("gps", "navigateTrip") or Offered("EasyFind_GPS")
+end
 
 local function ReadyRow(row)
     return row.questId ~= nil and C_QuestLog.IsOnQuest(row.questId) and IsDone(row.questId)

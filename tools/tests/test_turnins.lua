@@ -27,7 +27,7 @@ local WORLD = { [1] = { 0, 0 }, [2] = { 0, 1000 }, [9] = { 1, 0 } }
 local SPOTS = { [101] = { "Gornek", 2, 0.5 }, [102] = { "Kaltunk", 1, 0.2 }, [103] = { "Gornek", 2, 0.5 },
                 [104] = { "Far Clerk", 9, 0.1 }, [105] = { "Nowhere" }, [106] = { "Orgnil", 1, 0.6 } }
 
-local function Load(minor, gps)
+local function Load(minor, gps, offered)
     local s = { done = { [101] = true, [102] = true, [103] = true, [104] = true, [105] = true } }
     local API = { MINOR = minor }
     function API.RegisterListAction(def) s.action = def end
@@ -36,6 +36,7 @@ local function Load(minor, gps)
     local env = setmetatable({
         API = API, L = L, KEY = "questie", ICON_TURN_IN = "turnin", ns = {}, ready = true,
         sformat = string.format, tconcat = table.concat, mhuge = math.huge,
+        Offered = function(addon) return offered and addon == "EasyFind_GPS" end,
         C_QuestLog = { IsOnQuest = function(id) return id ~= 107 end },
         IsDone = function(id) return s.done[id] == true end,
         Finishers = function(id) return { id } end,
@@ -83,7 +84,8 @@ Check(table.concat(names, ", ") == "Kaltunk, Gornek, Far Clerk",
 Check(stops[2].step == "Turn in Sarkoth, Cactus Apples", "the stop names its quests: " .. tostring(stops[2].step))
 Check(stops[2].icon == "turnin" and stops[2].category == "questie" and stops[2].quests == nil, "marked as a turn-in")
 
-Check(Load(25, false).action.label(ROWS, true) == nil, "no GPS: no button")
+Check(not Load(25, false).action.label(ROWS, true), "no GPS: no button")
+Check(Load(27, false, true).action.label(ROWS, true) == "Route to the turn-ins (5)", "no GPS, but EasyFind recommends it")
 Check(Load(21, true).action == nil, "an EasyFind before list buttons knew a scope registers none")
 
 os.exit(failed and 1 or 0)
