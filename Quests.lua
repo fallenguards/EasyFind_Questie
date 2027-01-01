@@ -727,13 +727,44 @@ local function LockRow()
     end)
 end
 
-local function AbandonPrompt(id)
-    if QuestMapQuestOptions_AbandonQuest then return QuestMapQuestOptions_AbandonQuest(id) end
-    local setAbandon = C_QuestLog.SetAbandonQuest or SetAbandonQuest
-    local abandonName = C_QuestLog.GetAbandonQuestName or GetAbandonQuestName
-    if not (setAbandon and abandonName and SelectInLog(id)) then return end
-    setAbandon()
-    StaticPopup_Show("ABANDON_QUEST", abandonName())
+-- ==== abandon, asked in EasyFind's box ========================================
+
+-- Marks the quest as the one to abandon: true, its name and the items
+-- lost with it. Forever gives item ids, the older clients the names joined.
+local function MarkForAbandon(id)
+    if not LogIndex(id) then return false end
+    if C_QuestLog.GetAbandonQuestItems then
+        local selected = C_QuestLog.GetSelectedQuest()
+        C_QuestLog.SetSelectedQuest(id)
+        C_QuestLog.SetAbandonQuest()
+        C_QuestLog.SetSelectedQuest(selected)
+        local names = {}
+        for _, itemID in ipairs(C_QuestLog.GetAbandonQuestItems() or names) do
+            names[#names + 1] = C_Item.GetItemNameByID(itemID)
+        end
+        return true, C_QuestLog.GetTitleForQuestID(id), names[1] and tconcat(names, ", ") or nil
+    end
+    if not SelectInLog(id) then return false end
+    SetAbandonQuest()
+    return true, GetAbandonQuestName(), GetAbandonQuestItems()
+end
+
+-- The game's question and its Yes, in a box of EasyFind's: a question of
+-- ours in the game's popups leaves them refusing the player's next click.
+local function AbandonPrompt(id, name)
+    local marked, title, items = MarkForAbandon(id)
+    if not marked then return end
+    title = title or name or ""
+    local abandon = C_QuestLog.AbandonQuest or AbandonQuest
+    API.ShowDialog({
+        text = items and sformat(ABANDON_QUEST_CONFIRM_WITH_ITEMS, title, items) or sformat(ABANDON_QUEST_CONFIRM, title),
+        acceptText = YES, cancelText = NO,
+        onAccept = function()
+            if not MarkForAbandon(id) then return end
+            abandon()
+            PlaySound(SOUNDKIT.IG_QUEST_LOG_ABANDON_QUEST)
+        end,
+    })
 end
 
 -- One objective's flyout: Questie's focus and map, and our GPS to it.
@@ -795,7 +826,7 @@ local function QuestieMenu(row)
     else
         rows[#rows + 1] = Action(L["MENU_TRACK"], function() SetWatched(id, true) end)
     end
-    rows[#rows + 1] = Action(L["MENU_ABANDON"], function() AbandonPrompt(id) end)
+    rows[#rows + 1] = Action(L["MENU_ABANDON"], function() AbandonPrompt(id, quest.name) end)
     rows[#rows + 1] = LockRow()
     local objectives = quest.Objectives
     if objectives and next(objectives) and not IsDone(id) then

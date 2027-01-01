@@ -17,5 +17,6 @@ end
 Run("test_guard.lua")
 Run("test_checklist.lua")
 Run("test_turnins.lua")
+Run("test_abandon.lua")
 io.stdout:write(failed and "FAILED\n" or "all passed\n")
 os.exit(failed and 1 or 0)

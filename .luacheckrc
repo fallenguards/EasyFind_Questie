@@ -34,9 +34,10 @@ globals = {
 read_globals = {
     "Questie", "QuestieLoader", "QuestieDB", "QuestiePlayer", "QuestieCompat",
     "QUESTS_LABEL", "QUEST_OBJECTIVES", "QUEST_LOG", "QUEST_REWARDS", "TRACK_QUEST", "UNTRACK_QUEST", "ABANDON_QUEST",
-    "IsAddOnLoaded", "IsLoggedIn", "GetQuestLink", "QuestMapFrame_OpenToQuestDetails", "QuestMapQuestOptions_AbandonQuest", "GetQuestDifficultyColor",
+    "IsAddOnLoaded", "IsLoggedIn", "GetQuestLink", "QuestMapFrame_OpenToQuestDetails", "GetQuestDifficultyColor",
     "GetQuestLogIndexByID", "GetQuestLogTitle", "IsQuestWatched", "AddQuestWatch", "RemoveQuestWatch", "SelectQuestLogEntry",
-    "QuestLog_SetSelection", "QuestLogFrame", "SetAbandonQuest", "GetAbandonQuestName", "ALL",
+    "QuestLog_SetSelection", "QuestLogFrame", "SetAbandonQuest", "GetAbandonQuestName", "GetAbandonQuestItems", "AbandonQuest", "ALL",
+    "ABANDON_QUEST_CONFIRM", "ABANDON_QUEST_CONFIRM_WITH_ITEMS", "YES", "NO",
     -- WoW Lua extensions
     "bit",
     "debugstack", "debugprofilestart", "debugprofilestop", "strsplit", "strtrim", "wipe", "hooksecurefunc",
