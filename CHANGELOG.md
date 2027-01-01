@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.10.1] - 2027-01-01
+
+- "Abandon Quest" in a quest row's right-click menu, under Questie, now asks in EasyFind's own box, with the game's question and the items you would lose with the quest. Before, the game's popup opened from the extension, and the game could then block what you did in its next popup, like saving a guild note.
+
 ## [1.10.0] - 2026-12-31
 
 - A "Route to the turn-ins" button on a list of quests, like `@quest`, when two or more of them are ready to turn in. A click starts one route past the people who take them, up to 12 stops, the nearest first. It needs EasyFind 5.17.0 or later and EasyFind: GPS Navigation Extension.
